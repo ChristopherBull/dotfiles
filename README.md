@@ -303,6 +303,27 @@ propagate. Per-repo `.gitattributes` still wins.
 > locally that a repo's CI still flags (a local-dev vs reproducibility gap), so
 > spelling conveniences belong in each repo's own `.cspell` config.
 
+## Git hooks
+
+The installers set `core.hooksPath=.githooks` in this clone only (other repos
+keep their own hooks), which enables:
+
+- **`pre-commit`**: runs [`scripts/validate.sh`](/scripts/validate.sh) on the
+  staged files (shellcheck, `jq`, PyYAML, and PSScriptAnalyzer when `pwsh` is
+  installed), then scans the staged changes for secrets with
+  [gitleaks](https://github.com/gitleaks/gitleaks). gitleaks is free and needs
+  no account or config; without it the scan is skipped with a note. Install it
+  with `pacman -S gitleaks`, `brew install gitleaks` or
+  `winget install --id Gitleaks.Gitleaks --exact --scope user`.
+- **`commit-msg`**: rejects subjects that aren't
+  [Conventional Commits](https://www.conventionalcommits.org/), e.g.
+  `feat(install): add a dry run`.
+
+CI runs the same `scripts/validate.sh` on every file, with
+`VALIDATE_STRICT=1` so a missing linter fails instead of being skipped. The
+hook lints each staged file's working-tree copy, so unstaged edits to a partly
+staged file are checked too. Bypass both hooks once with `git commit --no-verify`.
+
 ## Customisation
 
 To customise for your environment:
