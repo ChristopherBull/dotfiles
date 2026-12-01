@@ -908,8 +908,16 @@ section_git_hooks() {
         echo "  ✅ [hooks] Enabled pre-commit (lint, secret scan) and commit-msg (Conventional Commits)"
     fi
 
-    if ! command -v gitleaks >/dev/null 2>&1; then
-        echo "  👉 [hooks] Install gitleaks to scan staged changes for secrets (free, no account)"
+    # gitleaks powers the pre-commit secret scan: free, open source, and needs
+    # no account or config. Containers only get the hint, since every create
+    # re-runs this and the dotfiles are rarely committed from one.
+    if command -v gitleaks >/dev/null 2>&1; then
+        echo "  ✅ [hooks] gitleaks already installed: $(gitleaks version)"
+    elif [[ "${REMOTE_CONTAINERS:-}" == "true" || "${CODESPACES:-}" == "true" ]]; then
+        echo "  ⏩ [hooks] gitleaks not installed in this devcontainer; the secret scan is skipped here"
+    else
+        install_package "hooks" gitleaks ||
+            echo "  👉 [hooks] Install gitleaks yourself to enable the secret scan: https://github.com/gitleaks/gitleaks#installing"
     fi
 }
 

@@ -312,9 +312,10 @@ keep their own hooks), which enables:
   staged files (shellcheck, `jq`, PyYAML, and PSScriptAnalyzer when `pwsh` is
   installed), then scans the staged changes for secrets with
   [gitleaks](https://github.com/gitleaks/gitleaks). gitleaks is free and needs
-  no account or config; without it the scan is skipped with a note. Install it
-  with `pacman -S gitleaks`, `brew install gitleaks` or
-  `winget install --id Gitleaks.Gitleaks --exact --scope user`.
+  no account or config. The installers install it (pacman, Homebrew, apt, dnf
+  or winget; root steps follow `--sudo` as usual), except in Dev Containers and
+  Codespaces, where the scan is skipped with a note to keep container creation
+  fast.
 - **`commit-msg`**: rejects subjects that aren't
   [Conventional Commits](https://www.conventionalcommits.org/), e.g.
   `feat(install): add a dry run`.

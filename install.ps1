@@ -628,9 +628,9 @@ Invoke-Section 'hooks' {
         & git -C $DotfilesDir config --local core.hooksPath .githooks
         Write-Ok 'hooks' 'Enabled pre-commit (lint, secret scan) and commit-msg (Conventional Commits)'
     }
-    if (-not (Test-Command gitleaks)) {
-        Write-Hint 'hooks' 'Install gitleaks to scan staged changes for secrets (free, no account): winget install --id Gitleaks.Gitleaks --exact --scope user'
-    }
+    # gitleaks powers the pre-commit secret scan: free, open source, and needs
+    # no account or config.
+    Install-WingetPackage -Label 'hooks' -Id 'Gitleaks.Gitleaks' -Command 'gitleaks' | Out-Null
 }
 
 # -----------------------------------------------------------------------------
