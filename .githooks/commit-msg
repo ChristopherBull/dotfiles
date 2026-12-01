@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#
+# Rejects commit subjects that aren't Conventional Commits, e.g.
+# "feat(install): add a dry run". Bypass once with --no-verify.
+
+set -euo pipefail
+
+subject="$(grep -v '^#' "$1" | grep -m1 -v '^[[:space:]]*$' || true)"
+
+# Git's own generated subjects.
+case "$subject" in
+    "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+
+pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9._/-]+\))?!?: [^ ].*'
+if [[ ! "$subject" =~ $pattern ]]; then
+    echo "❗ Commit subject isn't a Conventional Commit:" >&2
+    echo "    $subject" >&2
+    echo "👉 Use type(scope): subject, e.g. feat(install): add a dry run" >&2
+    exit 1
+fi

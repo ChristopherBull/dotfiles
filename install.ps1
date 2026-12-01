@@ -659,6 +659,35 @@ Invoke-Section 'git' {
 }
 
 # -----------------------------------------------------------------------------
+# Git hooks for this repo
+# -----------------------------------------------------------------------------
+
+Write-Section 'Git hooks for the dotfiles repo'
+Invoke-Section 'hooks' {
+    if (-not (Test-Command git)) {
+        Write-Skip 'hooks' 'git not installed; skipping'
+        return
+    }
+    & git -C $DotfilesDir rev-parse --is-inside-work-tree 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Skip 'hooks' "$DotfilesDir isn't a git clone; skipping"
+        return
+    }
+    # Repo-local config, so other repos keep their own hooks. Git for Windows
+    # runs the hooks with its bundled bash.
+    $current = & git -C $DotfilesDir config --local --get core.hooksPath
+    if ($current -eq '.githooks') { Write-Ok 'hooks' 'Already enabled' }
+    elseif ($current) { Write-Warn 'hooks' "core.hooksPath is already $current; leaving it alone" }
+    else {
+        & git -C $DotfilesDir config --local core.hooksPath .githooks
+        Write-Ok 'hooks' 'Enabled pre-commit (lint, secret scan) and commit-msg (Conventional Commits)'
+    }
+    if (-not (Test-Command gitleaks)) {
+        Write-Hint 'hooks' 'Install gitleaks to scan staged changes for secrets (free, no account): winget install --id Gitleaks.Gitleaks --exact --scope user'
+    }
+}
+
+# -----------------------------------------------------------------------------
 # Claude Code install
 # -----------------------------------------------------------------------------
 

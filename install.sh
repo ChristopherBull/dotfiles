@@ -932,6 +932,42 @@ section_git_identity() {
 section_git_identity || echo "  ❗ [git] Section encountered an error; continuing with the rest of the install"
 
 # -----------------------------------------------------------------------------
+# Git hooks for this repo
+# -----------------------------------------------------------------------------
+
+section_git_hooks() {
+    echo ""
+    echo "🪝 Git hooks for the dotfiles repo"
+
+    if ! command -v git >/dev/null 2>&1; then
+        echo "  ⏩ [hooks] git not installed; skipping"
+        return
+    fi
+    if ! git -C "$DOTFILES_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        echo "  ⏩ [hooks] $DOTFILES_DIR isn't a git clone; skipping"
+        return
+    fi
+
+    # Repo-local config, so other repos keep their own hooks.
+    local CURRENT
+    CURRENT="$(git -C "$DOTFILES_DIR" config --local --get core.hooksPath || true)"
+    if [[ "$CURRENT" == ".githooks" ]]; then
+        echo "  ✅ [hooks] Already enabled"
+    elif [[ -n "$CURRENT" ]]; then
+        echo "  ❗ [hooks] core.hooksPath is already $CURRENT; leaving it alone"
+    else
+        git -C "$DOTFILES_DIR" config --local core.hooksPath .githooks
+        echo "  ✅ [hooks] Enabled pre-commit (lint, secret scan) and commit-msg (Conventional Commits)"
+    fi
+
+    if ! command -v gitleaks >/dev/null 2>&1; then
+        echo "  👉 [hooks] Install gitleaks to scan staged changes for secrets (free, no account)"
+    fi
+}
+
+section_git_hooks || echo "  ❗ [hooks] Section encountered an error; continuing with the rest of the install"
+
+# -----------------------------------------------------------------------------
 # Claude Code install
 # -----------------------------------------------------------------------------
 
