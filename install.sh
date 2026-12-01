@@ -211,6 +211,46 @@ JQ_DEEPMERGE='
         end;
 '
 
+# Prints the JSONC file $1 as strict JSON for jq: drops // and /* */ comments
+# and trailing commas, which VS Code's settings.json allows. Text inside
+# strings is left alone. Plain POSIX awk, so it works with mawk too.
+jsonc_to_json() {
+    awk '
+        BEGIN { buf = ""; instr = 0; esc = 0; block = 0; comma = 0 }
+        {
+            n = length($0)
+            for (i = 1; i <= n; i++) {
+                c = substr($0, i, 1)
+                d = substr($0, i + 1, 1)
+                if (block) {
+                    if (c == "*" && d == "/") { block = 0; i++ }
+                    continue
+                }
+                if (instr) {
+                    buf = buf c
+                    if (esc) esc = 0
+                    else if (c == "\\") esc = 1
+                    else if (c == "\"") instr = 0
+                    continue
+                }
+                if (c == "/" && d == "/") break
+                if (c == "/" && d == "*") { block = 1; i++; continue }
+                if (c == " " || c == "\t" || c == "\r") { buf = buf c; continue }
+                # A comma followed only by whitespace or comments, then } or ],
+                # is a trailing comma: cut it out of the buffer.
+                if (comma && (c == "}" || c == "]"))
+                    buf = substr(buf, 1, comma - 1) substr(buf, comma + 1)
+                comma = 0
+                if (c == ",") comma = length(buf) + 1
+                if (c == "\"") instr = 1
+                buf = buf c
+            }
+            buf = buf "\n"
+        }
+        END { printf "%s", buf }
+    ' "$1"
+}
+
 # -----------------------------------------------------------------------------
 # User scripts (~/.local/bin)
 # -----------------------------------------------------------------------------
@@ -765,14 +805,22 @@ section_vscode() {
                     echo "  ❗ [vscode] jq not installed; cannot merge settings"
                     echo "  ...[vscode] Skipping (install jq and re-run to apply)"
                 else
-                    local MERGED
+                    # VS Code's settings.json is JSONC; jq only reads strict JSON.
+                    local MERGED BACKUP
                     MERGED=$(jq -s "$JQ_DEEPMERGE deepmerge(.[0]; .[1])" \
-                        "$VSCODE_USER_SETTINGS" "$SOURCE_VSCODE_SETTINGS") || {
-                        echo "  ❗ [vscode] jq merge failed; skipping"
+                        <(jsonc_to_json "$VSCODE_USER_SETTINGS") "$SOURCE_VSCODE_SETTINGS") || {
+                        echo "  ❗ [vscode] Couldn't parse $VSCODE_USER_SETTINGS, even allowing comments and trailing commas; skipping"
                         MERGED=""
                     }
 
                     if [[ -n "$MERGED" ]]; then
+                        # The merged file is strict JSON, so keep the original
+                        # when that loses its comments or trailing commas.
+                        if ! jq empty "$VSCODE_USER_SETTINGS" >/dev/null 2>&1; then
+                            BACKUP="$VSCODE_USER_SETTINGS.bak.$(date +%Y%m%d%H%M%S)"
+                            cp "$VSCODE_USER_SETTINGS" "$BACKUP"
+                            echo "  ...[vscode] Settings had comments or trailing commas, which merging removes; saved the original to $BACKUP"
+                        fi
                         write_atomic "$MERGED" "$VSCODE_USER_SETTINGS" \
                             "  ✅ [vscode] Settings merged" \
                             "  ❗ [vscode] Failed to write merged settings"
