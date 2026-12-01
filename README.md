@@ -283,10 +283,13 @@ propagate. Per-repo `.gitattributes` still wins.
 - **Auto-update in Dev Containers.** Features run as root, so a Claude Code
   feature added through `dev.containers.defaultFeatures` leaves its global npm
   package root-owned, and the auto-updater fails with "no write permission to
-  npm prefix". In a Dev Container or Codespace, `install.sh` gives the package
+  npm prefix". When `claude` resolves to a global npm install in a Dev
+  Container or Codespace, `install.sh` gives the package
   (`$(npm root -g)/@anthropic-ai`) to the remote user with `sudo chown`, so
   Claude Code can update itself while the feature's image layer stays cached.
-  This needs passwordless sudo, or `--sudo`.
+  This needs passwordless sudo, or `--sudo`. Native installs (the official
+  installer `install.sh` falls back to) already update themselves, so they're
+  left alone.
 
 > [!NOTE]
 > A global allowlist applies to **every** repo you open, including unfamiliar
