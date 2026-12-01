@@ -184,6 +184,45 @@ function Write-FileAtomic([string]$Target, [string]$Content) {
 
 # Copies $Source to $Target, or deep-merges it into an existing $Target with
 # jq, as install.sh does for VS Code and Claude Code settings.
+# Returns the JSONC text $Text as strict JSON for jq: drops // and /* */
+# comments and trailing commas, which VS Code's settings.json allows. Text
+# inside strings is left alone. Mirrors jsonc_to_json in install.sh.
+function ConvertTo-StrictJson([string]$Text) {
+    $out = New-Object Text.StringBuilder
+    $inString = $false; $escaped = $false; $inBlock = $false; $lineComment = $false
+    $comma = -1
+    for ($i = 0; $i -lt $Text.Length; $i++) {
+        $c = $Text[$i]
+        $d = if ($i + 1 -lt $Text.Length) { $Text[$i + 1] } else { [char]0 }
+        if ($lineComment) {
+            if ($c -eq "`n") { $lineComment = $false; [void]$out.Append($c) }
+            continue
+        }
+        if ($inBlock) {
+            if ($c -eq '*' -and $d -eq '/') { $inBlock = $false; $i++ }
+            continue
+        }
+        if ($inString) {
+            [void]$out.Append($c)
+            if ($escaped) { $escaped = $false }
+            elseif ($c -eq '\') { $escaped = $true }
+            elseif ($c -eq '"') { $inString = $false }
+            continue
+        }
+        if ($c -eq '/' -and $d -eq '/') { $lineComment = $true; $i++; continue }
+        if ($c -eq '/' -and $d -eq '*') { $inBlock = $true; $i++; continue }
+        if ([char]::IsWhiteSpace($c)) { [void]$out.Append($c); continue }
+        # A comma followed only by whitespace or comments, then } or ], is a
+        # trailing comma: cut it out.
+        if ($comma -ge 0 -and ($c -eq '}' -or $c -eq ']')) { [void]$out.Remove($comma, 1) }
+        $comma = -1
+        if ($c -eq ',') { $comma = $out.Length }
+        if ($c -eq '"') { $inString = $true }
+        [void]$out.Append($c)
+    }
+    return $out.ToString()
+}
+
 function Merge-JsonSetting([string]$Label, [string]$Source, [string]$Target) {
     if (-not (Test-Path $Source)) {
         Write-Warn $Label "Missing source: $Source; skipping"
@@ -202,11 +241,26 @@ function Merge-JsonSetting([string]$Label, [string]$Source, [string]$Target) {
         return
     }
     Write-Info $Label "Existing settings found at $Target; merging"
-    $merged = Invoke-Jq $JqDeepMerge @('-s', $Target, $Source)
+    # VS Code's settings.json is JSONC; jq only reads strict JSON.
+    $original = [IO.File]::ReadAllText($Target)
+    $strict = ConvertTo-StrictJson $original
+    $strictFile = [IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllText($strictFile, $strict, (New-Object Text.UTF8Encoding($false)))
+        $merged = Invoke-Jq $JqDeepMerge @('-s', $strictFile, $Source)
+    } finally {
+        Remove-Item -Force $strictFile -ErrorAction SilentlyContinue
+    }
     if (-not $merged) {
-        # Same limitation as install.sh: jq can't read comments or trailing commas.
-        Write-Warn $Label 'jq merge failed (comments or trailing commas in the file?); skipping'
+        Write-Warn $Label "Couldn't parse $Target, even allowing comments and trailing commas; skipping"
         return
+    }
+    # The merged file is strict JSON, so keep the original when that loses its
+    # comments or trailing commas.
+    if ($strict -cne $original) {
+        $backup = "$Target.bak.$(Get-Date -Format yyyyMMddHHmmss)"
+        Copy-Item -Path $Target -Destination $backup
+        Write-Info $Label "Settings had comments or trailing commas, which merging removes; saved the original to $backup"
     }
     Write-FileAtomic $Target $merged
     Write-Ok $Label 'Settings merged'

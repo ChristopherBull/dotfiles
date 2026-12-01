@@ -61,7 +61,12 @@ Dev Container support is built-in for automatic environment setup. To apply to a
 
 ## VS Code User Settings
 
-This repository includes a sample VS Code user settings file at [`.config/.vscode/user.settings.json`](/.config/.vscode/user.settings.json). This file is **not** automatically installed, but provides a set of recommended settings that complement the dotfiles and can impact your development environment. These settings are not guaranteed to sync across all VS Code instances, so you may need to manually copy them into your own `settings.json` if you want them applied.
+[`.config/.vscode/user.settings.json`](/.config/.vscode/user.settings.json) is
+**merged** into your VS Code user `settings.json` by both installers (dotfiles
+values win; your other settings are kept). VS Code allows comments and trailing
+commas in that file, which jq can't read, so the installers strip them before
+merging. When that changes the file, the original is saved alongside it as
+`settings.json.bak.<timestamp>` first.
 
 **Summary of included settings:**
 
@@ -69,9 +74,6 @@ This repository includes a sample VS Code user settings file at [`.config/.vscod
 - Terminal and shell preferences for Linux (ensure to not override shell customisations)
 - Default Dev Container features (e.g., Zsh, Starship prompt, Open Code)
 - Default IDE extensions
-
-> [!NOTE]
-> Review and copy the contents of `.config/.vscode/user.settings.json` into your own VS Code user settings as needed.
 
 > [!TIP]
 > The typical base devcontainer image [`mcr.microsoft.com/devcontainers/base`](https://mcr.microsoft.com/en-us/artifact/mar/devcontainers/base/about) pre-installs common dependencies for development, including `zsh`. You can enable it in User `settings.json`:
