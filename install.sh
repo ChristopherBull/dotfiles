@@ -911,32 +911,39 @@ section_claude_install() {
 section_claude_install || echo "  ❗ [claude] Section encountered an error; continuing with the rest of the install"
 
 # -----------------------------------------------------------------------------
-# Claude Code auto-update in devcontainers
+# Claude Code auto-update for npm installs in devcontainers
 # -----------------------------------------------------------------------------
 
 section_claude_update() {
     echo ""
     echo "🔄 Claude Code auto-update"
 
+    # Only a global npm install needs this. The native installer (used above)
+    # puts claude in ~/.local/bin, owned by the user, and it updates itself;
+    # system packages are updated by their package manager.
+    #
     # Devcontainer features run as root, so the Claude Code feature's global npm
     # install leaves the package root-owned and not group-writable, even though
     # the npm prefix around it belongs to the remote user. The auto-updater then
     # fails with "no write permission to npm prefix". Hand the package to the
     # remote user; the feature's cached image layer is left alone.
-    if [[ "${REMOTE_CONTAINERS:-}" != "true" && "${CODESPACES:-}" != "true" ]]; then
-        echo "  ⏩ [claude] Not a devcontainer; skipping"
-        return
-    fi
-    if ! command -v npm >/dev/null 2>&1; then
-        echo "  ⏩ [claude] npm not installed; skipping"
+    if ! command -v claude >/dev/null 2>&1; then
+        echo "  ⏩ [claude] Not installed; skipping"
         return
     fi
 
-    local PACKAGE_DIR
-    PACKAGE_DIR="$(npm root -g)/@anthropic-ai"
+    local CLAUDE_PATH PACKAGE_DIR
+    CLAUDE_PATH="$(readlink -f "$(command -v claude)")"
+    if command -v npm >/dev/null 2>&1; then
+        PACKAGE_DIR="$(npm root -g)/@anthropic-ai"
+    fi
 
-    if [[ ! -d "$PACKAGE_DIR" ]]; then
-        echo "  ⏩ [claude] Not installed through npm; skipping"
+    if [[ -z "${PACKAGE_DIR:-}" || "$CLAUDE_PATH" != "$PACKAGE_DIR/claude-code/"* ]]; then
+        echo "  ✅ [claude] Not a global npm install ($CLAUDE_PATH); no fix needed"
+    elif [[ "${REMOTE_CONTAINERS:-}" != "true" && "${CODESPACES:-}" != "true" ]]; then
+        # Outside a container a root-owned npm prefix is a system choice, not
+        # the feature's side effect, so leave it alone.
+        echo "  ⏩ [claude] Global npm install outside a devcontainer; skipping"
     elif [[ -z "$(find "$PACKAGE_DIR" ! -user "$(id -u)" -print -quit)" ]]; then
         echo "  ✅ [claude] $PACKAGE_DIR already belongs to $(id -un)"
     elif ! can_root; then
