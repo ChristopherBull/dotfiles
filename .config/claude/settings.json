@@ -26,6 +26,7 @@
     "command": "bash \"$HOME/.claude/statusline-command.sh\""
   },
   "permissions": {
+    "defaultMode": "auto",
     "allow": [
       "Bash(git status)",
       "Bash(git status:*)",

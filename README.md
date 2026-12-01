@@ -246,7 +246,7 @@ precedence where it overlaps.
 | [`.config/git/attributes`](/.config/git/attributes) | `~/.config/git/attributes` | Git's default global attributes path (no `git config` needed). |
 | [`.config/fastfetch/config.jsonc`](/.config/fastfetch/config.jsonc) | `~/.config/fastfetch/config.jsonc` | fastfetch's config, with a shorter list of modules. CachyOS's fish greeting runs fastfetch. |
 | [`.config/claude/CLAUDE.md`](/.config/claude/CLAUDE.md) | `~/.claude/CLAUDE.md` | Claude Code user-scoped memory; layers under any repo `AGENTS.md`. |
-| [`.config/claude/settings.json`](/.config/claude/settings.json) | `~/.claude/settings.json` | Claude Code global settings (allowlist, statusline, default plugins). |
+| [`.config/claude/settings.json`](/.config/claude/settings.json) | `~/.claude/settings.json` | Claude Code global settings (allowlist, auto mode, statusline, default plugins). |
 | [`.config/claude/statusline-command.sh`](/.config/claude/statusline-command.sh) | `~/.claude/statusline-command.sh` | Claude Code statusline, wired up by `settings.json`. |
 | [`.config/claude/usage-gate.sh`](/.config/claude/usage-gate.sh) | `~/.claude/usage-gate.sh` | Exits non-zero when the 5-hour window is past a limit (default 80%), so long tasks don't start a new piece of work without enough left. |
 | [`.config/claude/skills/*`](/.config/claude/skills) | `~/.claude/skills/*` | Claude Code personal skills, auto-discovered from the user skills dir. |
@@ -265,8 +265,9 @@ propagate. Per-repo `.gitattributes` still wins.
   tool-agnostic `AGENTS.md` — so no Claude-specific file is ever committed to a
   project repo.
 - **`settings.json`** carries a conservative allowlist of named, predictable
-  build/lint/test tools, the statusline hook, and the plugins enabled by default
-  from the official marketplace. It is **merged** into any existing
+  build/lint/test tools, auto mode as the default permission mode, the
+  statusline hook, and the plugins enabled by default from the official
+  marketplace. It is **merged** into any existing
   `~/.claude/settings.json` (array union) via `jq`, so local entries are
   preserved. Merging never removes a plugin, so set one to `false` to disable it
   on machines that already have it.
