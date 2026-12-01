@@ -17,7 +17,10 @@ jobs:
     # Single-CPU jobs are capped at 15 minutes.
     runs-on: ubuntu-slim
     steps:
+      # Lint-only job: nothing pushes, so don't leave the token in .git/config.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # The slim image ships pwsh and python3, but not PSScriptAnalyzer or
       # PyYAML. The checks themselves live in scripts/validate.sh, which the
