@@ -935,7 +935,8 @@ section_claude_update() {
     local CLAUDE_PATH PACKAGE_DIR
     CLAUDE_PATH="$(readlink -f "$(command -v claude)")"
     if command -v npm >/dev/null 2>&1; then
-        PACKAGE_DIR="$(npm root -g)/@anthropic-ai"
+        # Canonicalise to match CLAUDE_PATH, in case the npm prefix is a symlink.
+        PACKAGE_DIR="$(readlink -f "$(npm root -g)")/@anthropic-ai"
     fi
 
     if [[ -z "${PACKAGE_DIR:-}" || "$CLAUDE_PATH" != "$PACKAGE_DIR/claude-code/"* ]]; then
