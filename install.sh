@@ -10,22 +10,26 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
     cat <<'EOF'
-Usage: install.sh [--sudo]
+Usage: install.sh [--sudo] [--dry-run]
 
 Runs non-interactively by default: steps that need root only run as root or
 through sudo that needs no password (e.g. Dev Containers), and are otherwise
 skipped with a hint.
 
   --sudo      Allow sudo to prompt for a password (same as DOTFILES_SUDO=1)
+  --dry-run   Show what would change without changing anything
+              (same as DOTFILES_DRY_RUN=1)
   -h, --help  Show this help
 EOF
 }
 
 ALLOW_SUDO_PROMPT="${DOTFILES_SUDO:-0}"
+DRY_RUN="${DOTFILES_DRY_RUN:-0}"
 
 for arg in "$@"; do
     case "$arg" in
         --sudo) ALLOW_SUDO_PROMPT=1 ;;
+        --dry-run) DRY_RUN=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; usage >&2; exit 2 ;;
     esac
@@ -37,14 +41,43 @@ done
 
 echo ""
 echo "🚀 Starting dotfiles installation"
+if [[ "$DRY_RUN" == 1 ]]; then
+    echo "🔍 Dry run: showing what would change; nothing is written. Checks see the"
+    echo "   machine as it is now, so a tool an earlier step would install may still"
+    echo "   show as missing later on."
+fi
 
 # -----------------------------------------------------------------------------
 # Helpers
 # -----------------------------------------------------------------------------
 
+# True in a dry run. Every change goes through a check of this, so the run
+# reports it ("Would ...") instead of making it.
+dry_run() {
+    [[ "$DRY_RUN" == 1 ]]
+}
+
+# Prints what a dry run would change: would <label> <what>.
+would() {
+    local label="$1"
+    shift
+    echo "  🔍 [$label] Would $*"
+}
+
 # Writes $content to $target via a temp file, then prints $ok_msg or $fail_msg.
+# A dry run prints the change as a unified diff instead.
 write_atomic() {
-    local content="$1" target="$2" ok_msg="$3" fail_msg="$4"
+    local label="$1" content="$2" target="$3" ok_msg="$4" fail_msg="$5"
+    if dry_run; then
+        if [[ -f "$target" ]] && printf '%s\n' "$content" | cmp -s - "$target"; then
+            echo "  ✅ [$label] Already up to date: $target"
+        else
+            would "$label" "update $target:"
+            diff -u -L "$target" -L "$target (new)" "$target" <(printf '%s\n' "$content") \
+                | sed 's/^/      /' || true
+        fi
+        return 0
+    fi
     if echo "$content" > "$target.tmp" && mv "$target.tmp" "$target"; then
         echo "$ok_msg"
     else
@@ -66,9 +99,15 @@ add_line_if_missing() {
 # changed line keeps its position (and its order relative to later lines)
 # instead of being appended again. ENVIRON avoids awk's escape processing.
 replace_line_if_present() {
-    local old="$1" new="$2" file="$3" tmp
+    local label="$1" old="$2" new="$3" file="$4" tmp
 
     [[ -f "$file" ]] && grep -qxF "$old" "$file" || return 0
+    if dry_run; then
+        would "$label" "replace a line in $file:"
+        echo "      - $old"
+        echo "      + $new"
+        return 0
+    fi
     tmp="$(mktemp)"
     OLD="$old" NEW="$new" awk '$0 == ENVIRON["OLD"] { $0 = ENVIRON["NEW"] } { print }' "$file" > "$tmp" \
         && cat "$tmp" > "$file"
@@ -82,21 +121,47 @@ replace_line_if_present() {
 configure_for_installed_shells() {
     local label="$1" bash_line="$2" zsh_line="$3" fish_line="$4"
 
-    if [[ -n "$bash_line" ]] && command -v bash >/dev/null 2>&1; then
-        add_line_if_missing "$bash_line" ~/.bashrc
-        echo "  ✅ [$label] Configured for bash (~/.bashrc)"
-    fi
+    # configure_shell <shell> <line> <rc file>
+    configure_shell() {
+        local shell="$1" line="$2" file="$3" shown
+        [[ -n "$line" ]] && command -v "$shell" >/dev/null 2>&1 || return 0
+        shown="~${file#"$HOME"}"
+        if dry_run; then
+            if [[ -f "$file" ]] && grep -qxF "$line" "$file"; then
+                echo "  ✅ [$label] Already configured for $shell ($shown)"
+            else
+                would "$label" "add to $shown: $line"
+            fi
+            return 0
+        fi
+        mkdir -p "$(dirname "$file")"
+        add_line_if_missing "$line" "$file"
+        echo "  ✅ [$label] Configured for $shell ($shown)"
+    }
 
-    if [[ -n "$zsh_line" ]] && command -v zsh >/dev/null 2>&1; then
-        add_line_if_missing "$zsh_line" ~/.zshrc
-        echo "  ✅ [$label] Configured for zsh (~/.zshrc)"
-    fi
+    configure_shell bash "$bash_line" "$HOME/.bashrc"
+    configure_shell zsh "$zsh_line" "$HOME/.zshrc"
+    configure_shell fish "$fish_line" "$HOME/.config/fish/config.fish"
+}
 
-    if [[ -n "$fish_line" ]] && command -v fish >/dev/null 2>&1; then
-        mkdir -p ~/.config/fish
-        add_line_if_missing "$fish_line" ~/.config/fish/config.fish
-        echo "  ✅ [$label] Configured for fish (~/.config/fish/config.fish)"
+# Symlinks $target to $source (creating its folder), then prints $ok_msg.
+# $flags defaults to -sf; pass -sfn when an existing link to a folder must be
+# replaced rather than followed.
+symlink() {
+    local label="$1" source="$2" target="$3" ok_msg="$4" flags="${5:--sf}"
+    if dry_run; then
+        if [[ -L "$target" && "$(readlink -f "$target")" == "$(readlink -f "$source")" ]]; then
+            echo "  ✅ [$label] Already linked: $target"
+        elif [[ -e "$target" && ! -L "$target" ]]; then
+            would "$label" "replace the existing $target with a link to $source"
+        else
+            would "$label" "link $target -> $source"
+        fi
+        return 0
     fi
+    mkdir -p "$(dirname "$target")"
+    ln "$flags" "$source" "$target"
+    echo "$ok_msg"
 }
 
 # Symlinks $target to $source. A file with content already at $target is
@@ -118,6 +183,14 @@ link_config() {
     if [[ -d "$target" && ! -L "$target" ]]; then
         echo "  ❌ [$label] $target is a directory; move it aside and re-run"
         return 1
+    fi
+
+    if dry_run; then
+        if [[ -s "$target" && ! -L "$target" ]]; then
+            would "$label" "move the existing $target to $target.bak.<timestamp>"
+        fi
+        would "$label" "link $target -> $source"
+        return 0
     fi
 
     if [[ -s "$target" && ! -L "$target" ]]; then
@@ -152,6 +225,12 @@ can_root() {
 
 # Runs a command as root; sudo may only prompt when --sudo was passed.
 as_root() {
+    # Callers report their own dry-run changes; this only guards against a
+    # missed one. It never reads stdin, which may be the terminal.
+    if dry_run; then
+        echo "  🔍 [root] Would run as root: $*"
+        return 0
+    fi
     if [[ "$EUID" -eq 0 ]]; then
         "$@"
     elif [[ "$ALLOW_SUDO_PROMPT" == "1" ]]; then
@@ -164,33 +243,44 @@ as_root() {
 # Installs a package with the first supported package manager found. Pass a
 # third argument when dnf/yum name it differently.
 install_package() {
-    local label="$1" pkg="$2" rpm_pkg="${3:-$2}"
+    local label="$1" pkg="$2" rpm_pkg="${3:-$2}" manager
 
-    echo "  ...[$label] Attempting installation"
+    dry_run || echo "  ...[$label] Attempting installation"
 
     if command -v brew >/dev/null 2>&1; then
-        echo "  ...[$label] Using Homebrew"
-        brew install "$pkg" || return 1
+        manager=Homebrew
     elif ! can_root; then
         echo "  ❗ [$label] Installing needs root; $ROOT_HINT"
         return 1
     elif command -v apt-get >/dev/null 2>&1; then
-        echo "  ...[$label] Using apt-get"
-        as_root apt-get update -q || return 1
-        as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$pkg" || return 1
+        manager=apt-get
     elif command -v dnf >/dev/null 2>&1; then
-        echo "  ...[$label] Using dnf"
-        as_root dnf install -y "$rpm_pkg" || return 1
+        manager=dnf pkg="$rpm_pkg"
     elif command -v yum >/dev/null 2>&1; then
-        echo "  ...[$label] Using yum"
-        as_root yum install -y "$rpm_pkg" || return 1
+        manager=yum pkg="$rpm_pkg"
     elif command -v pacman >/dev/null 2>&1; then
-        echo "  ...[$label] Using pacman"
-        as_root pacman -S --noconfirm --needed "$pkg" || return 1
+        manager=pacman
     else
         echo "  ❌ [$label] No supported package manager found"
         return 1
     fi
+
+    if dry_run; then
+        would "$label" "install $pkg with $manager"
+        return 0
+    fi
+
+    echo "  ...[$label] Using $manager"
+    case "$manager" in
+        Homebrew) brew install "$pkg" || return 1 ;;
+        apt-get)
+            as_root apt-get update -q || return 1
+            as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$pkg" || return 1
+            ;;
+        dnf) as_root dnf install -y "$pkg" || return 1 ;;
+        yum) as_root yum install -y "$pkg" || return 1 ;;
+        pacman) as_root pacman -S --noconfirm --needed "$pkg" || return 1 ;;
+    esac
 
     echo "  ✅ [$label] Installed"
 }
@@ -268,16 +358,15 @@ section_local_bin() {
         return
     fi
 
-    mkdir -p "$TARGET_BIN_DIR"
-
     local script name target
     for script in "$SOURCE_BIN_DIR"/*; do
         [[ -f "$script" ]] || continue
         name="$(basename "$script")"
         target="$TARGET_BIN_DIR/$name"
-        ln -sf "$script" "$target"
-        chmod +x "$script"
-        echo "  ✅ [bin] Linked $target"
+        if [[ ! -x "$script" ]]; then
+            if dry_run; then would "bin" "make $script executable"; else chmod +x "$script"; fi
+        fi
+        symlink "bin" "$script" "$target" "  ✅ [bin] Linked $target"
     done
 
     # Ubuntu's ~/.profile adds ~/.local/bin only if it existed at login, and zsh
@@ -314,6 +403,10 @@ section_zsh() {
     else
         echo "  ...[zsh] Not found"
         install_package "zsh" zsh || return 0
+        if dry_run; then
+            would "shell" "then make zsh the default login shell, if it isn't already"
+            return 0
+        fi
     fi
 
     echo ""
@@ -326,8 +419,12 @@ section_zsh() {
         echo "  ...[shell] Found at $ZSH_PATH"
 
         if [[ -f /etc/shells ]] && ! grep -qx "$ZSH_PATH" /etc/shells && can_root; then
-            echo "  ...[shell] Adding Zsh to /etc/shells"
-            echo "$ZSH_PATH" | as_root tee -a /etc/shells >/dev/null
+            if dry_run; then
+                would "shell" "add $ZSH_PATH to /etc/shells (as root)"
+            else
+                echo "  ...[shell] Adding Zsh to /etc/shells"
+                echo "$ZSH_PATH" | as_root tee -a /etc/shells >/dev/null
+            fi
         fi
 
         if [[ -n "${container:-}" ]] || grep -qE 'docker|lxc|container' /proc/1/cgroup 2>/dev/null; then
@@ -351,6 +448,8 @@ section_zsh() {
                 # for --sudo like every other interactive step.
                 echo "  ❗ [shell] Changing the login shell needs root; $ROOT_HINT"
                 echo "  👉 [shell] Or run: chsh -s $ZSH_PATH"
+            elif dry_run; then
+                would "shell" "make $ZSH_PATH the login shell for $USER (chsh, as root)"
             else
                 echo "  ...[shell] Updating default shell to Zsh"
 
@@ -392,15 +491,31 @@ section_gh() {
     echo "🐙 GitHub CLI (gh)"
 
     install_gh() {
-        echo "  ...[gh] Attempting installation"
+        dry_run || echo "  ...[gh] Attempting installation"
+
+        local manager
+        if command -v brew >/dev/null 2>&1; then
+            manager=Homebrew
+        elif ! can_root; then
+            echo "  ❗ [gh] Installing needs root; $ROOT_HINT"
+            return 1
+        elif command -v apt-get >/dev/null 2>&1; then
+            manager="apt-get, after adding GitHub's apt repository"
+        elif command -v dnf >/dev/null 2>&1; then
+            manager=dnf
+        elif command -v yum >/dev/null 2>&1; then
+            manager=yum
+        elif command -v pacman >/dev/null 2>&1; then
+            manager=pacman
+        fi
+        if dry_run && [[ -n "${manager:-}" ]]; then
+            would "gh" "install gh with $manager"
+            return 0
+        fi
 
         if command -v brew >/dev/null 2>&1; then
             echo "  ...[gh] Using Homebrew"
             brew install gh
-
-        elif ! can_root; then
-            echo "  ❗ [gh] Installing needs root; $ROOT_HINT"
-            return 1
 
         elif command -v apt-get >/dev/null 2>&1; then
             # gh is absent from (or badly outdated in) default apt repos on many
@@ -463,6 +578,8 @@ section_gh() {
         # both git and gh without credentials.
         if [[ "${REMOTE_CONTAINERS:-}" == "true" ]]; then
             echo "  ⏩ [gh] Devcontainer detected; keeping VS Code's forwarded git credential helper"
+        elif dry_run; then
+            would "gh" "make gh git's credential helper for GitHub (gh auth setup-git)"
         else
             echo "  ...[gh] Wiring git credential helper via gh auth setup-git"
             gh auth setup-git || echo "  ❗ [gh] Failed to configure git credential helper"
@@ -520,7 +637,13 @@ section_starship() {
     echo ""
     echo "🔧 Starship configuration"
 
-    if ! command -v starship >/dev/null 2>&1; then
+    if ! command -v starship >/dev/null 2>&1 && dry_run; then
+        if command -v brew >/dev/null 2>&1; then
+            would "starship" "install Starship with Homebrew"
+        elif command -v curl >/dev/null 2>&1; then
+            would "starship" "install Starship to $HOME/.local/bin with the official installer"
+        fi
+    elif ! command -v starship >/dev/null 2>&1; then
         echo "  ...[starship] Not found; attempting installation"
         if command -v brew >/dev/null 2>&1; then
             echo "  ...[starship] Using Homebrew"
@@ -541,7 +664,8 @@ section_starship() {
         fi
     fi
 
-    if ! command -v starship >/dev/null 2>&1; then
+    # A dry run carries on, to show the shell and config changes as well.
+    if ! command -v starship >/dev/null 2>&1 && ! dry_run; then
         echo "  ❗ [starship] Not installed"
         return
     fi
@@ -556,9 +680,9 @@ section_starship() {
 
     # Upgrade the unguarded lines earlier versions wrote, in place, so they
     # stay ahead of the transient snippets that depend on them.
-    replace_line_if_present 'eval "$(starship init bash)"' "$bash_init" ~/.bashrc
-    replace_line_if_present 'eval "$(starship init zsh)"' "$zsh_init" ~/.zshrc
-    replace_line_if_present 'starship init fish | source' "$fish_init" ~/.config/fish/config.fish
+    replace_line_if_present "starship" 'eval "$(starship init bash)"' "$bash_init" ~/.bashrc
+    replace_line_if_present "starship" 'eval "$(starship init zsh)"' "$zsh_init" ~/.zshrc
+    replace_line_if_present "starship" 'starship init fish | source' "$fish_init" ~/.config/fish/config.fish
 
     configure_for_installed_shells "starship" "$bash_init" "$zsh_init" "$fish_init"
 
@@ -576,9 +700,8 @@ section_starship() {
     if [[ ! -f "$SOURCE_STARSHIP_CONFIG" ]]; then
         echo "  ❗ [starship] Missing source config: $SOURCE_STARSHIP_CONFIG; skipping"
     else
-        mkdir -p "$(dirname "$TARGET_STARSHIP_CONFIG")"
-        ln -sf "$SOURCE_STARSHIP_CONFIG" "$TARGET_STARSHIP_CONFIG"
-        echo "  ✅ [starship] Config linked to $TARGET_STARSHIP_CONFIG"
+        symlink "starship" "$SOURCE_STARSHIP_CONFIG" "$TARGET_STARSHIP_CONFIG" \
+            "  ✅ [starship] Config linked to $TARGET_STARSHIP_CONFIG"
     fi
 }
 
@@ -598,7 +721,7 @@ section_eza() {
         echo "  ...[eza] Not found"
         # Skip the aliases unless eza is really there, so ls stays untouched.
         install_package "eza" eza || return 0
-        if ! command -v eza >/dev/null 2>&1; then
+        if ! command -v eza >/dev/null 2>&1 && ! dry_run; then
             echo "  ❗ [eza] Not on PATH after install; skipping aliases"
             return 0
         fi
@@ -644,6 +767,8 @@ section_nerd_font() {
             echo "  ❗ [font] Homebrew not found; install $NERD_FONT_FAMILY from https://www.nerdfonts.com/font-downloads"
         elif brew list --cask font-fira-code-nerd-font >/dev/null 2>&1; then
             echo "  ✅ [font] $NERD_FONT_FAMILY already installed"
+        elif dry_run; then
+            would "font" "install $NERD_FONT_FAMILY with Homebrew (font-fira-code-nerd-font)"
         else
             brew install --cask font-fira-code-nerd-font || return 1
             echo "  ✅ [font] $NERD_FONT_FAMILY installed"
@@ -662,6 +787,16 @@ section_nerd_font() {
         return
     fi
 
+    local font_dir="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/NerdFonts/FiraCode"
+    if dry_run; then
+        if command -v pacman >/dev/null 2>&1 && can_root; then
+            would "font" "install $NERD_FONT_FAMILY with pacman (ttf-firacode-nerd)"
+        else
+            would "font" "download $NERD_FONT_FAMILY to $font_dir"
+        fi
+        return 0
+    fi
+
     if command -v pacman >/dev/null 2>&1 && can_root; then
         echo "  ...[font] Installing with pacman"
         if as_root pacman -S --noconfirm --needed ttf-firacode-nerd; then
@@ -673,7 +808,6 @@ section_nerd_font() {
 
     # Per-user install from the upstream release: needs no root and works on
     # any distro, including those that don't package Nerd Fonts.
-    local font_dir="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/NerdFonts/FiraCode"
     local url="https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.tar.xz"
     local tmp
     tmp="$(mktemp -d)"
@@ -716,6 +850,12 @@ section_opencode() {
             echo "  ...[opencode] Skipping hydration"
         elif [[ -f "$TARGET_CONFIG" ]]; then
             echo "  ✅ [opencode] Config already exists; skipping (delete to re-hydrate)"
+        elif dry_run; then
+            if [[ -n "${OLLAMA_BASE_URL:-}" ]]; then
+                would "opencode" "write $TARGET_CONFIG from the dotfiles config, with baseURL $OLLAMA_BASE_URL"
+            else
+                would "opencode" "copy the dotfiles config to $TARGET_CONFIG"
+            fi
         else
             mkdir -p "$TARGET_DIR"
 
@@ -794,10 +934,14 @@ section_vscode() {
                 echo "  ...[vscode] Skipping configuration"
             elif [[ ! -f "$VSCODE_USER_SETTINGS" ]]; then
                 # No existing settings file — copy dotfiles settings directly
-                echo "  ...[vscode] No existing settings found; copying dotfiles settings"
-                mkdir -p "$(dirname "$VSCODE_USER_SETTINGS")"
-                cp "$SOURCE_VSCODE_SETTINGS" "$VSCODE_USER_SETTINGS"
-                echo "  ✅ [vscode] Settings applied"
+                if dry_run; then
+                    would "vscode" "copy the dotfiles settings to $VSCODE_USER_SETTINGS"
+                else
+                    echo "  ...[vscode] No existing settings found; copying dotfiles settings"
+                    mkdir -p "$(dirname "$VSCODE_USER_SETTINGS")"
+                    cp "$SOURCE_VSCODE_SETTINGS" "$VSCODE_USER_SETTINGS"
+                    echo "  ✅ [vscode] Settings applied"
+                fi
             else
                 echo "  ...[vscode] Existing settings found at: $VSCODE_USER_SETTINGS"
                 echo "  ...[vscode] Merging dotfiles settings into user settings"
@@ -818,7 +962,9 @@ section_vscode() {
                     if [[ -n "$MERGED" ]]; then
                         # The merged file is strict JSON, so keep the original
                         # when that loses its comments or trailing commas.
-                        if ! jq empty "$VSCODE_USER_SETTINGS" >/dev/null 2>&1; then
+                        if ! jq empty "$VSCODE_USER_SETTINGS" >/dev/null 2>&1 && dry_run; then
+                            would "vscode" "back up $VSCODE_USER_SETTINGS to $VSCODE_USER_SETTINGS.bak.<timestamp> (it has comments or trailing commas, which merging removes)"
+                        elif ! jq empty "$VSCODE_USER_SETTINGS" >/dev/null 2>&1; then
                             BACKUP="$VSCODE_USER_SETTINGS.bak.$(date +%Y%m%d%H%M%S)"
                             # The section runs under ||, so set -e is off here.
                             if ! cp "$VSCODE_USER_SETTINGS" "$BACKUP"; then
@@ -827,7 +973,7 @@ section_vscode() {
                             fi
                             echo "  ...[vscode] Settings had comments or trailing commas, which merging removes; saved the original to $BACKUP"
                         fi
-                        write_atomic "$MERGED" "$VSCODE_USER_SETTINGS" \
+                        write_atomic "vscode" "$MERGED" "$VSCODE_USER_SETTINGS" \
                             "  ✅ [vscode] Settings merged" \
                             "  ❗ [vscode] Failed to write merged settings"
                     fi
@@ -891,11 +1037,9 @@ section_git_attrs() {
     if [[ ! -f "$SOURCE_GIT_ATTRS" ]]; then
         echo "  ❗ [git] Missing source: $SOURCE_GIT_ATTRS; skipping"
     else
-        mkdir -p "$(dirname "$TARGET_GIT_ATTRS")"
         # Symlink so future updates propagate automatically. ~/.config/git/attributes
         # is Git's default global attributes path (no `git config` needed).
-        ln -sf "$SOURCE_GIT_ATTRS" "$TARGET_GIT_ATTRS"
-        echo "  ✅ [git] Linked $TARGET_GIT_ATTRS"
+        symlink "git" "$SOURCE_GIT_ATTRS" "$TARGET_GIT_ATTRS" "  ✅ [git] Linked $TARGET_GIT_ATTRS"
     fi
 }
 
@@ -958,6 +1102,8 @@ section_git_hooks() {
         echo "  ✅ [hooks] Already enabled"
     elif [[ -n "$CURRENT" ]]; then
         echo "  ❗ [hooks] core.hooksPath is already $CURRENT; leaving it alone"
+    elif dry_run; then
+        would "hooks" "set core.hooksPath=.githooks in $DOTFILES_DIR, enabling the pre-commit and commit-msg hooks"
     else
         git -C "$DOTFILES_DIR" config --local core.hooksPath .githooks
         echo "  ✅ [hooks] Enabled pre-commit (lint, secret scan) and commit-msg (Conventional Commits)"
@@ -967,7 +1113,7 @@ section_git_hooks() {
     # no account or config. Containers only get the hint, since every create
     # re-runs this and the dotfiles are rarely committed from one.
     if command -v gitleaks >/dev/null 2>&1; then
-        echo "  ✅ [hooks] gitleaks already installed: $(gitleaks version)"
+        echo "  ✅ [hooks] gitleaks already installed: $(command -v gitleaks)"
     elif [[ "${REMOTE_CONTAINERS:-}" == "true" || "${CODESPACES:-}" == "true" ]]; then
         echo "  ⏩ [hooks] gitleaks not installed in this devcontainer; the secret scan is skipped here"
     else
@@ -992,6 +1138,10 @@ section_claude_install() {
     fi
     if ! command -v curl >/dev/null 2>&1; then
         echo "  ❗ [claude] curl not installed; skipping"
+        return
+    fi
+    if dry_run; then
+        would "claude" "install Claude Code to ~/.local/bin with the native installer (https://claude.ai/install.sh)"
         return
     fi
 
@@ -1048,6 +1198,8 @@ section_claude_update() {
         echo "  ✅ [claude] $PACKAGE_DIR already belongs to $(id -un)"
     elif ! can_root; then
         echo "  ❗ [claude] $PACKAGE_DIR isn't yours, so auto-update will fail; $ROOT_HINT"
+    elif dry_run; then
+        would "claude" "give $PACKAGE_DIR to $(id -un) (chown, as root), so Claude Code can update itself"
     else
         as_root chown -R "$(id -u):$(id -g)" "$PACKAGE_DIR"
         echo "  ✅ [claude] Gave $PACKAGE_DIR to $(id -un), so Claude Code can update itself"
@@ -1072,10 +1224,8 @@ section_claude_settings() {
     if [[ ! -f "$SOURCE_CLAUDE_MD" ]]; then
         echo "  ❗ [claude] Missing source: $SOURCE_CLAUDE_MD; skipping CLAUDE.md"
     else
-        mkdir -p "$(dirname "$TARGET_CLAUDE_MD")"
         # Symlink — dotfiles fully owns this personal-prefs file.
-        ln -sf "$SOURCE_CLAUDE_MD" "$TARGET_CLAUDE_MD"
-        echo "  ✅ [claude] Linked $TARGET_CLAUDE_MD"
+        symlink "claude" "$SOURCE_CLAUDE_MD" "$TARGET_CLAUDE_MD" "  ✅ [claude] Linked $TARGET_CLAUDE_MD"
     fi
 
     # --- Statusline script (wired up by settings.json below) ---
@@ -1086,16 +1236,14 @@ section_claude_settings() {
     if [[ ! -f "$SOURCE_STATUSLINE" ]]; then
         echo "  ❗ [claude] Missing source: $SOURCE_STATUSLINE; skipping statusline"
     else
-        mkdir -p "$(dirname "$TARGET_STATUSLINE")"
         # Symlink — dotfiles fully owns this script, as with CLAUDE.md above.
-        ln -sf "$SOURCE_STATUSLINE" "$TARGET_STATUSLINE"
-        echo "  ✅ [claude] Linked $TARGET_STATUSLINE"
+        symlink "claude" "$SOURCE_STATUSLINE" "$TARGET_STATUSLINE" "  ✅ [claude] Linked $TARGET_STATUSLINE"
 
         # The gate that long tasks run before starting a unit of work; it reads the
         # rate-limit cache the statusline writes on every refresh.
         if [[ -f "$DOTFILES_DIR/.config/claude/usage-gate.sh" ]]; then
-            ln -sf "$DOTFILES_DIR/.config/claude/usage-gate.sh" "$HOME/.claude/usage-gate.sh"
-            echo "  ✅ [claude] Linked $HOME/.claude/usage-gate.sh"
+            symlink "claude" "$DOTFILES_DIR/.config/claude/usage-gate.sh" "$HOME/.claude/usage-gate.sh" \
+                "  ✅ [claude] Linked $HOME/.claude/usage-gate.sh"
         fi
 
         # The statusline renders nothing at all without jq; warn rather than let
@@ -1112,6 +1260,8 @@ section_claude_settings() {
 
     if [[ ! -f "$SOURCE_CLAUDE_SETTINGS" ]]; then
         echo "  ❗ [claude] Missing source: $SOURCE_CLAUDE_SETTINGS; skipping"
+    elif [[ ! -f "$TARGET_CLAUDE_SETTINGS" ]] && dry_run; then
+        would "claude" "copy the dotfiles settings to $TARGET_CLAUDE_SETTINGS"
     elif [[ ! -f "$TARGET_CLAUDE_SETTINGS" ]]; then
         echo "  ...[claude] No existing settings; copying dotfiles settings"
         mkdir -p "$(dirname "$TARGET_CLAUDE_SETTINGS")"
@@ -1130,7 +1280,7 @@ section_claude_settings() {
         }
 
         if [[ -n "$MERGED" ]]; then
-            write_atomic "$MERGED" "$TARGET_CLAUDE_SETTINGS" \
+            write_atomic "claude" "$MERGED" "$TARGET_CLAUDE_SETTINGS" \
                 "  ✅ [claude] Settings merged" \
                 "  ❗ [claude] Failed to write merged settings"
         fi
@@ -1154,8 +1304,6 @@ section_claude_skills() {
     if [[ ! -d "$SOURCE_SKILLS_DIR" ]]; then
         echo "  ❗ [skills] Missing source dir: $SOURCE_SKILLS_DIR; skipping"
     else
-        mkdir -p "$TARGET_SKILLS_DIR"
-
         # Symlink each skill subfolder individually rather than the whole skills
         # dir, since $TARGET_SKILLS_DIR may already contain skills from elsewhere.
         local skill_dir skill_name target
@@ -1171,8 +1319,7 @@ section_claude_skills() {
 
             # -n treats an existing symlink as the file to replace rather than
             # dereferencing it and dropping the new link inside the target dir.
-            ln -sfn "${skill_dir%/}" "$target"
-            echo "  ✅ [skills] Linked $skill_name"
+            symlink "skills" "${skill_dir%/}" "$target" "  ✅ [skills] Linked $skill_name" -sfn
         done
     fi
 }
@@ -1264,6 +1411,10 @@ section_lsp() {
         command -v claude >/dev/null 2>&1 || return 0
 
         plugin="${CLAUDE_PLUGINS[$lang]}"
+        if dry_run; then
+            would "lsp" "install the Claude plugin for $lang: $plugin@claude-plugins-official"
+            return 0
+        fi
         echo "  ...[lsp] Installing Claude plugin for $lang: $plugin"
         # claude prints its own success line; only surface failures ourselves.
         # Name the marketplace: unqualified names can resolve to the plugin directory instead,
@@ -1303,7 +1454,7 @@ section_lsp() {
             return 1
         }
 
-        write_atomic "$merged" "$target" \
+        write_atomic "lsp" "$merged" "$target" \
             "  ✅ [lsp] opencode: LSP config merged" \
             "  ❗ [lsp] opencode: failed to write merged config"
     }
@@ -1332,4 +1483,8 @@ section_lsp || echo "  ❗ [lsp] Section encountered an error; continuing with t
 # -----------------------------------------------------------------------------
 
 echo ""
-echo "🎉 Dotfiles installation complete"
+if dry_run; then
+    echo "🔍 Dry run complete; nothing was changed. Run without --dry-run to apply."
+else
+    echo "🎉 Dotfiles installation complete"
+fi
