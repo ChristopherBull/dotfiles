@@ -9,16 +9,21 @@
 
 set -euo pipefail
 
-missing=0
+declare -A placeholder=([user.name]="Your Name" [user.email]="you@example.com")
+fix=()
 for key in user.name user.email; do
     if [[ -z "$(git config --get "$key" || true)" ]]; then
         echo "  ❗ [git] $key not set; commits will fail until it is"
-        missing=1
+        fix+=("git config --global $key \"${placeholder[$key]}\"")
     fi
 done
 
-if [[ "$missing" == 1 ]]; then
-    echo "  👉 [git] Set it in the host's ~/.gitconfig, which Dev Containers copy in, then reopen the container; or run: git config --global user.name \"Your Name\" && git config --global user.email \"you@example.com\""
+if (( ${#fix[@]} )); then
+    echo "  👉 [git] Set it in the host's ~/.gitconfig (Dev Containers copy it in) and reopen the container, or run:"
+    # On a line of its own so it can be copied whole.
+    cmd="${fix[0]}"
+    [[ ${#fix[@]} -gt 1 ]] && cmd+=" && ${fix[1]}"
+    echo "    $cmd"
 else
     echo "  ✅ [git] Identity set: $(git config --get user.name)"
 fi
