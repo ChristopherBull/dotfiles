@@ -409,8 +409,14 @@ section_zsh() {
     echo ""
     echo "🐚 Zsh setup"
 
-    if command -v fish >/dev/null 2>&1; then
-        echo "  ⏩ [zsh] Fish is installed; skipping zsh install and default-shell check"
+    # Skip only when fish is the login shell: a container may install fish
+    # alongside zsh for testing, and zsh still needs setting up there.
+    # macOS has no getent, so fall back to $SHELL.
+    local login_shell
+    login_shell="$(getent passwd "$USER" 2>/dev/null | cut -d: -f7)"
+    login_shell="${login_shell:-${SHELL:-}}"
+    if [[ "${login_shell##*/}" == "fish" ]]; then
+        echo "  ⏩ [zsh] Fish is the login shell ($login_shell); skipping zsh install and default-shell check"
         return
     fi
 
