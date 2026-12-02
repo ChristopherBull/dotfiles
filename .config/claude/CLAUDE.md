@@ -15,6 +15,9 @@ files describe individual repos and take precedence where they conflict.
 - Don't add comments that just restate the code; explain *why*, not *what*.
 - Run the project's existing lint/test scripts before declaring work done.
 - Conventional Commits for commit messages (these repos enforce it via commitlint).
+- Keep commit messages short: the subject, plus a line or two on *why* only
+  when the subject doesn't make it clear. Leave out measurements, figures and
+  implementation detail; those belong in the PR description or code comments.
 - Never commit secrets; keep tokens in environment variables, not files.
 
 ## Sandboxing
