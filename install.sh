@@ -1313,8 +1313,10 @@ section_claude_token() {
     echo ""
     echo "🔑 Claude Code token"
 
-    # Containers get the token from the host (remoteEnv) and have no keyring.
-    if [[ "${REMOTE_CONTAINERS:-}" == "true" || "${CODESPACES:-}" == "true" ]]; then
+    # Containers get the token only from the host (remoteEnv), and a keyring
+    # reachable from one isn't where it should come from.
+    if [[ "${REMOTE_CONTAINERS:-}" == "true" || "${CODESPACES:-}" == "true" \
+        || -n "${container:-}" || -f /.dockerenv || -f /run/.containerenv ]]; then
         if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
             echo "  ✅ [token] In a container; CLAUDE_CODE_OAUTH_TOKEN came from the host"
         else
