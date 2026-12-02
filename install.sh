@@ -1306,6 +1306,65 @@ section_claude_settings() {
 section_claude_settings || echo "  ❗ [claude] Section encountered an error; continuing with the rest of the install"
 
 # -----------------------------------------------------------------------------
+# Claude Code token from the OS keyring
+# -----------------------------------------------------------------------------
+
+section_claude_token() {
+    echo ""
+    echo "🔑 Claude Code token"
+
+    # Containers get the token from the host (remoteEnv) and have no keyring.
+    if [[ "${REMOTE_CONTAINERS:-}" == "true" || "${CODESPACES:-}" == "true" ]]; then
+        if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+            echo "  ✅ [token] In a container; CLAUDE_CODE_OAUTH_TOKEN came from the host"
+        else
+            echo "  ⏩ [token] In a container and CLAUDE_CODE_OAUTH_TOKEN isn't set; set it up on the host (see the README), or run /login"
+        fi
+        return 0
+    fi
+
+    local store_hint lookup_ok=0
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        store_hint="security add-generic-password -U -a \"\$USER\" -s claude-code-oauth-token -w"
+        security find-generic-password -s claude-code-oauth-token >/dev/null 2>&1 && lookup_ok=1
+    else
+        store_hint="secret-tool store --label='Claude Code OAuth token' service claude-code-oauth-token"
+        if ! command -v secret-tool >/dev/null 2>&1; then
+            echo "  ...[token] secret-tool not found"
+            # Debian and Ubuntu split it out of the library package.
+            local pkg=libsecret
+            if ! command -v brew >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+                pkg=libsecret-tools
+            fi
+            install_package "token" "$pkg" || true
+        fi
+        if ! command -v secret-tool >/dev/null 2>&1; then
+            dry_run || echo "  ❗ [token] secret-tool unavailable; shells can't read the token from the keyring"
+            lookup_ok=2
+        elif [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+            echo "  ⏩ [token] No desktop session bus, so the keyring can't be checked from here"
+            lookup_ok=2
+        elif secret-tool lookup service claude-code-oauth-token >/dev/null 2>&1; then
+            lookup_ok=1
+        fi
+    fi
+
+    configure_for_installed_shells "token" \
+        "source \"$DOTFILES_DIR/.config/claude/oauth-token.sh\"" \
+        "source \"$DOTFILES_DIR/.config/claude/oauth-token.sh\"" \
+        "source \"$DOTFILES_DIR/.config/claude/oauth-token.fish\""
+
+    if [[ "$lookup_ok" == 1 ]]; then
+        echo "  ✅ [token] Found in the keyring; new shells export CLAUDE_CODE_OAUTH_TOKEN"
+    elif [[ "$lookup_ok" == 0 ]]; then
+        echo "  👉 [token] Not in the keyring yet. Run \`claude setup-token\`, then store the token (it prompts, so it stays out of history):"
+        echo "       $store_hint"
+    fi
+}
+
+section_claude_token || echo "  ❗ [token] Section encountered an error; continuing with the rest of the install"
+
+# -----------------------------------------------------------------------------
 # Claude Code personal skills
 # -----------------------------------------------------------------------------
 

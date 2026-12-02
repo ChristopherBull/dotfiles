@@ -32,8 +32,16 @@ files describe individual repos and take precedence where they conflict.
   credentials and external services.
 - Outside a sandbox, suggest a Dev Container for risky or unattended agent
   work rather than asking me to approve each step.
-- When setting up a container, share only my Claude Code login with it: I
-  run `claude setup-token` on the host and export the token, and the
-  container reads `CLAUDE_CODE_OAUTH_TOKEN` from the host environment. Keep
-  the rest of Claude Code's config per project (a volume per container), so
-  settings, hooks, plugins and transcripts aren't shared between containers.
+- When setting up a container, share only my Claude Code login with it.
+  The token is set on the host OS only: I keep a `claude setup-token` token
+  in the host's keyring, and my host shells export it as
+  `CLAUDE_CODE_OAUTH_TOKEN`. A container sees it only if its
+  `devcontainer.json` passes it through explicitly, so add
+  `"remoteEnv": { "CLAUDE_CODE_OAUTH_TOKEN": "${localEnv:CLAUDE_CODE_OAUTH_TOKEN}" }`
+  (`remoteEnv`, not `containerEnv`, which saves it in the container's
+  configuration). Never put the token itself in a file. Keep the rest of
+  Claude Code's config per project (a volume per container), so settings,
+  hooks, plugins and transcripts aren't shared between containers.
+- If you're in a container and `CLAUDE_CODE_OAUTH_TOKEN` is missing, check
+  the `devcontainer.json` passes it through, then that it's set on the host;
+  don't ask me to set it inside the container.

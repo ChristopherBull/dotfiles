@@ -196,6 +196,7 @@ linked with directory **junctions**, which need neither.
 | OpenCode, VS Code | Same copy-or-merge logic, with jq, at the Windows paths. |
 | Git attributes, identity | Copied to `~\.config\git\attributes`; warns if `user.name`/`user.email` is unset. |
 | Claude Code | Native installer; `CLAUDE.md`, statusline, usage gate and `settings.json` (merged); skills as junctions. |
+| Claude Code token | The profile block reads it from Credential Manager; see [Claude Code token](#claude-code-token). |
 | zsh, Ghostty, fastfetch, Dev Container Claude fix | Not applicable on Windows. |
 
 It also downloads starlevel10k's `p10k-starship.ps1` to `$HOME\p10k-starship`.
@@ -205,10 +206,11 @@ this repo.
 
 The profile block is rewritten on each run, so don't edit inside it. It
 replaces a hand-added `Invoke-Expression (&starship init powershell)` line, and
-does nothing on a machine without Starship:
+leaves Starship out on a machine without it:
 
 ```powershell
 # >>> dotfiles (managed by install.ps1; edits inside are overwritten) >>>
+if (Test-Path '...\dotfiles\.config\claude\oauth-token.ps1') { . '...\dotfiles\.config\claude\oauth-token.ps1' }
 if (Get-Module -ListAvailable -Name Terminal-Icons) { Import-Module -Name Terminal-Icons }
 if (Get-Command starship -ErrorAction SilentlyContinue) {
     Invoke-Expression (&starship init powershell)
@@ -316,6 +318,63 @@ propagate. Per-repo `.gitattributes` still wins.
 > locally that a repo's CI still flags (a local-dev vs reproducibility gap), so
 > spelling conveniences belong in each repo's own `.cspell` config.
 
+### Claude Code token
+
+Claude Code uses a long-lived token from `CLAUDE_CODE_OAUTH_TOKEN` instead of a
+browser login, which is how Dev Containers share the host's login.
+
+The token is set up on the **host** OS only (your Linux, macOS or Windows
+machine), never inside a container. It lives in the host's keyring, so it's
+never in a file, and every new host shell reads it into the environment. A Dev
+Container gets it only when its `devcontainer.json` explicitly passes it
+through from the host, as this repo's does:
+
+```json
+"remoteEnv": {
+    "CLAUDE_CODE_OAUTH_TOKEN": "${localEnv:CLAUDE_CODE_OAUTH_TOKEN}"
+}
+```
+
+`remoteEnv` is added when VS Code attaches, unlike `containerEnv`, which is
+saved in the container's configuration. Containers whose `devcontainer.json`
+doesn't pass the token through don't get it, even with these dotfiles installed
+in them; Claude Code there asks for `/login`.
+
+On the host, run `claude setup-token`, then store what it prints. Each command
+prompts for the token, so it stays out of shell history:
+
+| Host | Keyring | Store the token |
+| --- | --- | --- |
+| Linux (fish, zsh, bash) | Secret Service (GNOME Keyring, KWallet) | `secret-tool store --label='Claude Code OAuth token' service claude-code-oauth-token` |
+| macOS (zsh, fish, bash) | Keychain | `security add-generic-password -U -a "$USER" -s claude-code-oauth-token -w` |
+| Windows (PowerShell) | Credential Manager | `cmdkey /generic:claude-code-oauth-token /user:claude /pass` |
+
+`install.sh` sources [`.config/claude/oauth-token.sh`](/.config/claude/oauth-token.sh)
+(bash, zsh) or [`oauth-token.fish`](/.config/claude/oauth-token.fish) from each
+installed shell's rc file, installs `secret-tool` on Linux if it's missing
+(`libsecret`, or `libsecret-tools` on Debian and Ubuntu), and says whether the
+keyring holds a token yet. `install.ps1` dot-sources
+[`oauth-token.ps1`](/.config/claude/oauth-token.ps1) from the PowerShell
+profile block. The snippets do nothing when the variable is already set, inside
+containers (there's no keyring, and the token can only come from the host), or
+when no token is stored.
+
+Open a new host terminal, then check it without printing the token:
+`echo "${CLAUDE_CODE_OAUTH_TOKEN:0:12}"` in bash or zsh,
+`string sub -l 12 -- $CLAUDE_CODE_OAUTH_TOKEN` in fish, or
+`$env:CLAUDE_CODE_OAUTH_TOKEN.Substring(0, 12)` in PowerShell. It should start
+`sk-ant-oat`.
+
+- **VS Code** must see the variable for `devcontainer.json`'s `${localEnv:…}`
+  to pass it in. On Linux and macOS, VS Code started from the desktop reads the
+  login shell's environment, so it does; quit VS Code fully after storing the
+  token. On Windows it doesn't, so start it with `code` from PowerShell.
+- **cmd** gets the token only when started from PowerShell.
+- **Linux over SSH** has no desktop session bus, so `secret-tool` can't reach
+  the keyring and the token isn't set.
+- To replace the token, run the store command again (`-U` updates the macOS
+  item). Never `export` it on the command line: that saves it in history.
+
 ## Dev Container (agent sandbox)
 
 [`.devcontainer/`](/.devcontainer) is a lightweight sandbox for running AI
@@ -324,10 +383,12 @@ the tools CI uses (shellcheck, `jq`, PyYAML, PowerShell with PSScriptAnalyzer)
 plus actionlint for the workflows and gitleaks for the hooks, and Claude Code
 from its native installer (no Node).
 
-- **Login:** run `claude setup-token` once on the host and keep the token in
-  `CLAUDE_CODE_OAUTH_TOKEN` (e.g. `set -Ux CLAUDE_CODE_OAUTH_TOKEN …` in fish),
-  then start VS Code from that environment. The container reads it from the
-  host, so no credentials are stored in it. Without it, run `/login` inside.
+- **Login:** store a `claude setup-token` token in the **host's** keyring
+  (see [Claude Code token](#claude-code-token)). Host shells export it as
+  `CLAUDE_CODE_OAUTH_TOKEN`, and `devcontainer.json` explicitly passes it
+  through (`remoteEnv`), so no credentials are stored in the container. If the
+  host hasn't got it, run `/login` inside, which saves a login to that
+  container's volume.
 - **Claude Code's config** lives in a per-project volume
   (`claude-code-config-<id>`), so it survives rebuilds but isn't shared with
   other projects: one project's settings, hooks, plugins and transcripts
