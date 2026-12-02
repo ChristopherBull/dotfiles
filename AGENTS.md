@@ -55,8 +55,10 @@ linked; this file covers how to change it.
   Developer Mode.
 - **ASCII only.** Windows PowerShell 5.1 reads BOM-less scripts as ANSI; build
   icons from code points (`[char]::ConvertFromUtf32`), as the script does.
-- Must run on Windows PowerShell 5.1 and PowerShell 7;
-  `PSScriptAnalyzerSettings.psd1` enforces both.
+- Must run on Windows PowerShell 5.1 and PowerShell 7.
+  `PSScriptAnalyzerSettings.psd1` checks 5.1 syntax on every run; CI also
+  checks commands and types against 5.1 (`VALIDATE_PS_COMPAT=1`), which is
+  too slow for the hook.
 
 ## Checks
 
@@ -69,8 +71,11 @@ linked; this file covers how to change it.
   `bash -c 'source <(sed -n "/^section_x() {/,/^}/p" install.sh); can_root(){ return 1; }; section_x'`.
 - `.devcontainer/` is the sandbox agents work in. When CI gains a tool, add
   it to `.devcontainer/post-create.sh` too, so the checks run there.
-- CI runs on `ubuntu-slim` (1 CPU, 15-minute cap) and is priced to stay under
-  3 minutes; don't add slow steps to the single job.
+- CI is one job on `ubuntu-latest` (free for this public repo; its image
+  ships pwsh, PSScriptAnalyzer, shellcheck and jq), with a 10-minute timeout.
+  Pull requests skip PowerShell linting unless PowerShell or its lint setup
+  changed, and Markdown-only changes skip CI. `scripts/validate.sh` prints
+  each linter's duration: check it before adding a slow step.
 - Shell scripts must stay LF (`.config/git/attributes`): CRLF breaks shebangs
   in containers.
 

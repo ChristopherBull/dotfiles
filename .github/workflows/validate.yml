@@ -3,45 +3,83 @@ name: Validate
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'LICENSE']
+  # Nothing lints Markdown or the licence, so changes to only those skip CI.
+  # Fine while no status check is required: a skipped workflow never reports.
   pull_request:
+    paths-ignore: ['**.md', 'LICENSE']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request supersedes its older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   validate:
     name: Scripts & configs
-    # 1-core runner at a third of the 2-core rate ($0.002 vs $0.006 a
-    # minute), so it's cheaper as long as the job bills under 3 minutes.
-    # Single-CPU jobs are capped at 15 minutes.
-    runs-on: ubuntu-slim
+    # Free for public repositories, with 4 CPUs and 16 GB. PSScriptAnalyzer's
+    # 5.1 checks need ~1.8 GB, which a single-CPU ubuntu-slim runner once
+    # took 12 minutes over. The image ships pwsh, PSScriptAnalyzer, shellcheck
+    # and jq, so nothing needs caching.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Lint-only job: nothing pushes, so don't leave the token in .git/config.
+      # Depth 2 includes the pull request's base, to see what it changed.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2
 
-      # The slim image ships pwsh and python3, but not PSScriptAnalyzer or
-      # PyYAML. The checks themselves live in scripts/validate.sh, which the
-      # pre-commit hook also runs; strict mode fails on a missing linter.
-      - name: Install linters
+      # PSScriptAnalyzer is most of the lint time, so pull requests that don't
+      # touch PowerShell or how it's linted skip it. Anything else, or a diff
+      # that fails, lints it.
+      - name: Check what changed
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          pwsh -NoProfile -Command '
-            if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
-              Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
-            }'
-          if ! python3 -c 'import yaml' 2>/dev/null; then
-            sudo apt-get update -q
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3-yaml
+          powershell=true
+          if [[ "$EVENT" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
+              '*.ps1' '*.psm1' '*.psd1' scripts/validate.sh .github/workflows/validate.yml; then
+            powershell=false
+          fi
+          echo "powershell=$powershell" >> "$GITHUB_OUTPUT"
+          echo "Lint PowerShell: $powershell"
+
+      # Usually a no-op: fills in a linter the image is missing. Strict mode
+      # below fails on any that is still missing.
+      - name: Install missing linters
+        timeout-minutes: 5
+        env:
+          LINT_POWERSHELL: ${{ steps.changes.outputs.powershell }}
+        run: |
+          if [[ "$LINT_POWERSHELL" == true ]]; then
+            pwsh -NoProfile -Command '
+              if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+                Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
+              }'
+          fi
+          if ! python3 -I -c 'import yaml' 2>/dev/null; then
+            # The package lists are usually there already; refresh only if not.
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3-yaml \
+              || { sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3-yaml; }
           fi
 
       - name: Lint scripts and configs
+        timeout-minutes: 5
         env:
           VALIDATE_STRICT: "1"
+          VALIDATE_PS_COMPAT: "1"
+          VALIDATE_SKIP_POWERSHELL: ${{ steps.changes.outputs.powershell == 'false' && '1' || '0' }}
         run: scripts/validate.sh
 
       # Runs install.sh --dry-run against a throwaway HOME and fails if it
       # changes anything there, in the repo, /etc/shells or the packages.
       - name: Dry run changes nothing
+        timeout-minutes: 3
         run: scripts/test-dry-run.sh
