@@ -1,7 +1,10 @@
 # Sets Claude Code's long-lived token (from `claude setup-token`) from Windows
 # Credential Manager, so it never sits in a file or the user environment. Only
 # this session and the programs it starts see it, so start VS Code with `code`
-# from PowerShell for Dev Containers to get it. Dot-sourced by the profile.
+# from PowerShell for Dev Containers to get it. Dot-sourced by the profile;
+# install.ps1 passes -LookupOnly to check for a token without setting it.
+
+param([switch]$LookupOnly)
 
 function Read-ClaudeOAuthToken {
     # CredRead through P/Invoke: Credential Manager has no PowerShell cmdlet,
@@ -49,7 +52,7 @@ public static string ReadGeneric(string target) {
 
 # A failure (Add-Type is blocked in Constrained Language Mode) only leaves the
 # variable unset; it mustn't break the rest of the profile.
-if (-not $env:CLAUDE_CODE_OAUTH_TOKEN) {
+if (-not $LookupOnly -and -not $env:CLAUDE_CODE_OAUTH_TOKEN) {
     try {
         $claudeToken = Read-ClaudeOAuthToken
         if ($claudeToken) { $env:CLAUDE_CODE_OAUTH_TOKEN = $claudeToken }

@@ -822,8 +822,10 @@ Invoke-Section 'claude' {
 Write-Section 'Claude Code token'
 Invoke-Section 'token' {
     # The profile block above dot-sources oauth-token.ps1; this only checks
-    # that there is a token for it to read.
-    . (Join-Path $DotfilesDir '.config\claude\oauth-token.ps1')
+    # that there is a token for it to read. -LookupOnly leaves the variable
+    # alone, so running .\install.ps1 (or -WhatIf) doesn't change the
+    # calling session.
+    . (Join-Path $DotfilesDir '.config\claude\oauth-token.ps1') -LookupOnly
     if (Read-ClaudeOAuthToken) {
         Write-Ok 'token' 'Found in Credential Manager; new PowerShell sessions set CLAUDE_CODE_OAUTH_TOKEN'
     } else {
