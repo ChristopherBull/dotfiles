@@ -1080,6 +1080,14 @@ section_git_identity() {
         return
     fi
 
+    # Dev Containers copy the host's ~/.gitconfig in while this install is
+    # still running, so checking here gives false alarms. The dotfiles
+    # container checks in its postStartCommand instead, once the copy is done.
+    if [[ "${REMOTE_CONTAINERS:-}" == "true" || "${CODESPACES:-}" == "true" ]]; then
+        echo "  ⏩ [git] In a devcontainer; the host's identity is copied in after this runs, so it isn't checked here"
+        return
+    fi
+
     # Only warn: the identity is personal, so it isn't kept in the dotfiles.
     local key value missing=0
     for key in user.name user.email; do
