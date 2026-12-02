@@ -67,6 +67,8 @@ linked; this file covers how to change it.
 - To try an `install.sh` section without touching the rest of `$HOME`, source
   just that function with stubbed helpers, e.g.
   `bash -c 'source <(sed -n "/^section_x() {/,/^}/p" install.sh); can_root(){ return 1; }; section_x'`.
+- `.devcontainer/` is the sandbox agents work in. When CI gains a tool, add
+  it to `.devcontainer/post-create.sh` too, so the checks run there.
 - CI runs on `ubuntu-slim` (1 CPU, 15-minute cap) and is priced to stay under
   3 minutes; don't add slow steps to the single job.
 - Shell scripts must stay LF (`.config/git/attributes`): CRLF breaks shebangs
