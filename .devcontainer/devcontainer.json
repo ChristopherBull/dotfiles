@@ -21,6 +21,6 @@
   },
   "remoteEnv": {
     "CLAUDE_CODE_OAUTH_TOKEN": "${localEnv:CLAUDE_CODE_OAUTH_TOKEN}",
-    "PATH": "${containerEnv:PATH}:/home/vscode/.local/bin"
+    "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}"
   }
 }
