@@ -8,7 +8,7 @@
     },
     "ghcr.io/devcontainers-extra/features/actionlint:1": {},
     "ghcr.io/devcontainers-extra/features/apt-packages:1": {
-      "packages": "shellcheck,jq,python3-yaml,gitleaks",
+      "packages": "shellcheck,jq,python3-yaml,gitleaks,fish",
       "preserve_apt_list": false
     }
   },

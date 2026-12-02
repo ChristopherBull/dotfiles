@@ -380,8 +380,9 @@ Open a new host terminal, then check it without printing the token:
 [`.devcontainer/`](/.devcontainer) is a lightweight sandbox for running AI
 agents on this repo: the `mcr.microsoft.com/devcontainers/base:ubuntu` image,
 the tools CI uses (shellcheck, `jq`, PyYAML, PowerShell with PSScriptAnalyzer)
-plus actionlint for the workflows and gitleaks for the hooks, and Claude Code
-from its native installer (no Node).
+plus actionlint for the workflows, gitleaks for the hooks, fish (the desktop's
+shell, so its config can be tried here), and Claude Code from its native
+installer (no Node).
 
 - **Login:** store a `claude setup-token` token in the **host's** keyring
   (see [Claude Code token](#claude-code-token)). Host shells export it as
