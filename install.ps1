@@ -549,7 +549,8 @@ Invoke-Section 'profile' {
     # A clone downloaded as a zip carries Mark-of-the-Web, which RemoteSigned
     # refuses to dot-source.
     $transient = Join-Path $DotfilesDir '.config\starship\transient.ps1'
-    foreach ($script in @($transient, $P10kScript)) {
+    $tokenScript = Join-Path $DotfilesDir '.config\claude\oauth-token.ps1'
+    foreach ($script in @($transient, $P10kScript, $tokenScript)) {
         if ((Test-Path $script) -and
             (Get-Item -LiteralPath $script -Stream Zone.Identifier -ErrorAction SilentlyContinue) -and
             (Test-ShouldChange 'profile' "unblock $script (it carries a downloaded-file mark)")) {
@@ -560,8 +561,10 @@ Invoke-Section 'profile' {
     # Doubled quotes keep a path such as C:\Users\O'Brien valid inside '...'.
     $p10kQuoted = $P10kScript -replace "'", "''"
     $transientQuoted = $transient -replace "'", "''"
+    $tokenQuoted = $tokenScript -replace "'", "''"
     $block = @(
         $BlockStart
+        "if (Test-Path '$tokenQuoted') { . '$tokenQuoted' }"
         "if (Get-Module -ListAvailable -Name Terminal-Icons) { Import-Module -Name Terminal-Icons }"
         "if (Get-Command starship -ErrorAction SilentlyContinue) {"
         "    Invoke-Expression (&starship init powershell)"
@@ -600,7 +603,7 @@ Invoke-Section 'profile' {
             Write-Ok 'profile' "Already up to date: $path"
             continue
         }
-        $action = "update $path with the managed Starship block"
+        $action = "update $path with the managed block (Starship, Claude Code token)"
         if ($removed) { $action += ", removing $removed hand-added init line(s)" }
         if (-not (Test-ShouldChange 'profile' $action)) { continue }
         New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
@@ -810,6 +813,23 @@ Invoke-Section 'claude' {
 
     # Global settings.json (allowlist; merged to preserve existing).
     Merge-JsonSetting -Label 'claude' -Source (Join-Path $source 'settings.json') -Target (Join-Path $claudeDir 'settings.json')
+}
+
+# -----------------------------------------------------------------------------
+# Claude Code token from Credential Manager (install.sh's section_claude_token)
+# -----------------------------------------------------------------------------
+
+Write-Section 'Claude Code token'
+Invoke-Section 'token' {
+    # The profile block above dot-sources oauth-token.ps1; this only checks
+    # that there is a token for it to read.
+    . (Join-Path $DotfilesDir '.config\claude\oauth-token.ps1')
+    if (Read-ClaudeOAuthToken) {
+        Write-Ok 'token' 'Found in Credential Manager; new PowerShell sessions set CLAUDE_CODE_OAUTH_TOKEN'
+    } else {
+        Write-Hint 'token' 'Not in Credential Manager yet. Run `claude setup-token`, then store the token (it prompts, so it stays out of history):'
+        Write-Host '       cmdkey /generic:claude-code-oauth-token /user:claude /pass'
+    }
 }
 
 # -----------------------------------------------------------------------------

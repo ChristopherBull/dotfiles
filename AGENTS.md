@@ -95,7 +95,13 @@ linked; this file covers how to change it.
 - **A global cSpell config:** it would accept words locally that a repo's CI
   still flags.
 - **Personal identity and secrets:** the Git identity is only checked, never
-  set, and tokens belong in environment variables.
+  set, and tokens belong in environment variables. `CLAUDE_CODE_OAUTH_TOKEN`
+  exists only on the host OS: `.config/claude/oauth-token.*` export it from
+  the host's keyring at shell startup and do nothing in containers. A
+  container gets it only through an explicit
+  `"remoteEnv": { "CLAUDE_CODE_OAUTH_TOKEN": "${localEnv:CLAUDE_CODE_OAUTH_TOKEN}" }`
+  in its `devcontainer.json`, as `.devcontainer/` has. Never write a token to
+  a file, an rc line, `containerEnv` or the user environment.
 
 ## Claude Code files
 
