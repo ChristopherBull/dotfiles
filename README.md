@@ -321,8 +321,8 @@ propagate. Per-repo `.gitattributes` still wins.
 [`.devcontainer/`](/.devcontainer) is a lightweight sandbox for running AI
 agents on this repo: the `mcr.microsoft.com/devcontainers/base:ubuntu` image,
 the tools CI uses (shellcheck, `jq`, PyYAML, PowerShell with PSScriptAnalyzer)
-plus gitleaks for the hooks, and Claude Code from its native installer (no
-Node).
+plus actionlint for the workflows and gitleaks for the hooks, and Claude Code
+from its native installer (no Node).
 
 - **Login:** run `claude setup-token` once on the host and keep the token in
   `CLAUDE_CODE_OAUTH_TOKEN` (e.g. `set -Ux CLAUDE_CODE_OAUTH_TOKEN …` in fish),

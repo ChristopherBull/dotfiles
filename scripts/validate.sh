@@ -9,7 +9,8 @@
 # without pwsh or PyYAML. VALIDATE_STRICT=1 (set in CI) makes it an error.
 # VALIDATE_SKIP_POWERSHELL=1 skips PowerShell (CI, when none changed), and
 # VALIDATE_PS_COMPAT=1 adds the slow 5.1 command checks (scripts/Invoke-Lint.ps1).
-# Each linter reports how long it took.
+# Each linter reports how long it took. actionlint is optional, even in strict
+# mode: the Dev Container has it, CI's image doesn't.
 
 set -euo pipefail
 
@@ -42,13 +43,14 @@ else
     files=("$@")
 fi
 
-sh_files=() json_files=() yaml_files=() ps_files=()
+sh_files=() json_files=() yaml_files=() ps_files=() workflow_files=()
 for file in "${files[@]}"; do
     # The hook passes staged paths, which can include deletions and renames.
     [[ -f "$file" ]] || continue
     case "$file" in
         *.sh|.githooks/*) sh_files+=("$file") ;;
         *.json) json_files+=("$file") ;;
+        .github/workflows/*.yml|.github/workflows/*.yaml) yaml_files+=("$file"); workflow_files+=("$file") ;;
         *.yml|*.yaml) yaml_files+=("$file") ;;
         *.ps1|*.psm1|*.psd1) ps_files+=("$file") ;;
     esac
@@ -108,6 +110,17 @@ sys.exit(failed)
         took "$start"
     else
         missing "python3 with PyYAML" "${#yaml_files[@]} YAML"
+    fi
+fi
+
+if [[ ${#workflow_files[@]} -gt 0 ]]; then
+    if command -v actionlint >/dev/null 2>&1; then
+        echo "GitHub workflows (actionlint): ${#workflow_files[@]} file(s)"
+        start="$(now)"
+        actionlint "${workflow_files[@]}" || status=1
+        took "$start"
+    else
+        echo "⏩ Skipping ${#workflow_files[@]} workflow file(s): actionlint not installed (optional)"
     fi
 fi
 
