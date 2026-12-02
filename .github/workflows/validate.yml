@@ -40,3 +40,8 @@ jobs:
         env:
           VALIDATE_STRICT: "1"
         run: scripts/validate.sh
+
+      # Runs install.sh --dry-run against a throwaway HOME and fails if it
+      # changes anything there, in the repo, /etc/shells or the packages.
+      - name: Dry run changes nothing
+        run: scripts/test-dry-run.sh
