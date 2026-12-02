@@ -59,6 +59,17 @@ Dev Container support is built-in for automatic environment setup. To apply to a
     Font and Claude Code. Starship and Claude Code go into `~/.local/bin`, so
     they never need root.
 
+    To preview first, pass `--dry-run` (or set `DOTFILES_DRY_RUN=1`). Every
+    change is listed as `🔍 Would …` and JSON merges are shown as a diff;
+    nothing is written. `install.ps1 -WhatIf` does the same on Windows.
+
+    ```bash
+    ./install.sh --dry-run
+    ```
+
+    The checks still look at the machine as it is, so a tool an earlier step
+    would install can show as missing further down.
+
 ## VS Code User Settings
 
 [`.config/.vscode/user.settings.json`](/.config/.vscode/user.settings.json) is

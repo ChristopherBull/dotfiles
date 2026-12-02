@@ -17,11 +17,20 @@ linked; this file covers how to change it.
   One section failing must never stop the rest.
 - **Safe to re-run.** Detect first, then act: report "already installed",
   "already linked" or "no change needed" rather than redoing work.
+- **Every change has a dry run.** `install.sh --dry-run` and
+  `install.ps1 -WhatIf` must change nothing. In `install.sh`, put each write
+  behind `dry_run` and report it with `would "label" "<what>"`, or use a
+  helper that already does (`symlink`, `link_config`, `write_atomic`,
+  `configure_for_installed_shells`, `install_package`); don't print a ✅ line
+  for a change a dry run skipped. In `install.ps1`, gate it with
+  `Test-ShouldChange`. `scripts/test-dry-run.sh` (run in CI) fails if a dry
+  run touches the home folder, the repo or the installed packages.
 - **Non-interactive by default.** Root steps go through `as_root`, gated by
   `can_root`; sudo may prompt only with `--sudo` (`DOTFILES_SUDO=1`). Never
   call `sudo` directly; skip with `$ROOT_HINT` instead.
-- **Use the helpers** rather than raw `ln`/`cp`/`>`: `link_config` (backs up a
-  real file before linking), `write_atomic`, `add_line_if_missing`,
+- **Use the helpers** rather than raw `ln`/`cp`/`>`: `symlink` (the `ln -sf`
+  replacement), `link_config` (backs up a real file before linking),
+  `write_atomic`, `add_line_if_missing`,
   `replace_line_if_present`, `configure_for_installed_shells` (every installed
   shell, not a guessed "current" one), `install_package` (brew, apt-get, dnf,
   pacman) and `$JQ_DEEPMERGE`.
