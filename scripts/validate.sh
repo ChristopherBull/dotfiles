@@ -68,7 +68,8 @@ if [[ ${#json_files[@]} -gt 0 ]]; then
 fi
 
 if [[ ${#yaml_files[@]} -gt 0 ]]; then
-    if python3 -c 'import yaml' >/dev/null 2>&1; then
+    # Probe with -I too: the check itself runs isolated from user site-packages.
+    if python3 -I -c 'import yaml' >/dev/null 2>&1; then
         echo "YAML (PyYAML): ${#yaml_files[@]} file(s)"
         python3 -I -c '
 import sys, yaml
