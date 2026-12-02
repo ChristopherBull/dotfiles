@@ -24,7 +24,10 @@ printf '{\n  "permissions": {\n    "allow": ["Bash(ls)"]\n  }\n}\n' > "$home/.cl
 snapshot() {
     (cd "$home" && find . -exec stat -c '%n %F %a %s %Y' {} + | sort)
     (cd "$home" && find . -type f -exec sha256sum {} + | sort)
-    git status --porcelain --ignored
+    # The working tree by content and metadata: git status alone misses a
+    # further change to an already-modified file.
+    find . -path ./.git -prune -o -exec stat -c '%n %F %a %s %Y' {} + | sort
+    find . -path ./.git -prune -o -type f -exec sha256sum {} + | sort
     git config --local --list
     if [[ -f /etc/shells ]]; then sha256sum /etc/shells; fi
     if command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W | sha256sum; fi
