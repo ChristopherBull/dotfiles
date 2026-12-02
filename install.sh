@@ -160,6 +160,11 @@ configure_for_installed_shells() {
 # replaced rather than followed.
 symlink() {
     local label="$1" source="$2" target="$3" ok_msg="$4" flags="${5:--sf}"
+    # ln would put the link inside a real folder rather than replace it.
+    if [[ -d "$target" && ! -L "$target" ]]; then
+        echo "  ❌ [$label] $target is a directory; move it aside and re-run"
+        return 1
+    fi
     if dry_run; then
         if [[ -L "$target" && "$(readlink -f "$target")" == "$(readlink -f "$source")" ]]; then
             echo "  ✅ [$label] Already linked: $target"
