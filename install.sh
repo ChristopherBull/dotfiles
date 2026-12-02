@@ -655,7 +655,9 @@ section_nerd_font() {
         echo "  ⏩ [font] No fontconfig, so likely headless; skipping"
         return
     fi
-    if fc-list : family | grep -qiF "$NERD_FONT_FAMILY"; then
+    # Not grep -q: exiting at the first match kills fc-list with SIGPIPE, and
+    # pipefail then fails the check even though the font is there.
+    if fc-list : family | grep -iF "$NERD_FONT_FAMILY" >/dev/null; then
         echo "  ✅ [font] $NERD_FONT_FAMILY already installed"
         return
     fi
