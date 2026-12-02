@@ -619,9 +619,10 @@ Invoke-Section 'hooks' {
         Write-Skip 'hooks' "$DotfilesDir isn't a git clone; skipping"
         return
     }
-    # Repo-local config, so other repos keep their own hooks. Git for Windows
-    # runs the hooks with its bundled bash.
-    $current = & git -C $DotfilesDir config --local --get core.hooksPath
+    # Check the effective setting, so hooks set globally (e.g. by a hooks
+    # manager) are kept; write it repo-local, so other repos keep theirs.
+    # Git for Windows runs the hooks with its bundled bash.
+    $current = & git -C $DotfilesDir config --get core.hooksPath
     if ($current -eq '.githooks') { Write-Ok 'hooks' 'Already enabled' }
     elseif ($current) { Write-Warn 'hooks' "core.hooksPath is already $current; leaving it alone" }
     else {
