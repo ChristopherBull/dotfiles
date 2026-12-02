@@ -16,7 +16,11 @@ STRICT="${VALIDATE_STRICT:-0}"
 status=0
 
 if [[ $# -eq 0 ]]; then
-    mapfile -t files < <(git ls-files)
+    # A read loop rather than mapfile: macOS ships Bash 3.2.
+    files=()
+    while IFS= read -r -d '' file; do
+        files+=("$file")
+    done < <(git ls-files -z)
 else
     files=("$@")
 fi
