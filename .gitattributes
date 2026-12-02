@@ -1,0 +1,4 @@
+# Bash runs these, and CRLF breaks the shebang. The hooks have no extension,
+# and the global attributes may not be installed yet when the repo is cloned.
+*.sh        text eol=lf
+.githooks/* text eol=lf
