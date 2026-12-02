@@ -35,6 +35,17 @@ for arg in "$@"; do
     esac
 done
 
+# Tools queried along the way keep state, caches and logs of their own (gh
+# writes a device ID, npm a log per command). In a dry run, send those to a
+# throwaway folder so nothing under $HOME changes.
+if [[ "$DRY_RUN" == 1 ]]; then
+    DRY_RUN_SCRATCH="$(mktemp -d)"
+    trap 'rm -rf "$DRY_RUN_SCRATCH"' EXIT
+    export XDG_STATE_HOME="$DRY_RUN_SCRATCH/state"
+    export XDG_CACHE_HOME="$DRY_RUN_SCRATCH/cache"
+    export npm_config_cache="$DRY_RUN_SCRATCH/npm"
+fi
+
 # -----------------------------------------------------------------------------
 # Start
 # -----------------------------------------------------------------------------
