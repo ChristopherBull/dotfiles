@@ -89,11 +89,14 @@ sys.exit(failed)
 fi
 
 if [[ ${#ps_files[@]} -gt 0 ]]; then
-    if command -v pwsh >/dev/null 2>&1; then
+    if ! command -v pwsh >/dev/null 2>&1; then
+        missing pwsh "${#ps_files[@]} PowerShell"
+    elif ! pwsh -NoProfile -NonInteractive -Command \
+        'if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) { exit 1 }' >/dev/null 2>&1; then
+        missing "PSScriptAnalyzer (Install-Module PSScriptAnalyzer -Scope CurrentUser)" "${#ps_files[@]} PowerShell"
+    else
         echo "PowerShell (PSScriptAnalyzer): ${#ps_files[@]} file(s)"
         pwsh -NoProfile -NonInteractive -File scripts/Invoke-Lint.ps1 "${ps_files[@]}" || status=1
-    else
-        missing pwsh "${#ps_files[@]} PowerShell"
     fi
 fi
 
