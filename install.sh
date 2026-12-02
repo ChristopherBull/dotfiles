@@ -818,7 +818,11 @@ section_vscode() {
                         # when that loses its comments or trailing commas.
                         if ! jq empty "$VSCODE_USER_SETTINGS" >/dev/null 2>&1; then
                             BACKUP="$VSCODE_USER_SETTINGS.bak.$(date +%Y%m%d%H%M%S)"
-                            cp "$VSCODE_USER_SETTINGS" "$BACKUP"
+                            # The section runs under ||, so set -e is off here.
+                            if ! cp "$VSCODE_USER_SETTINGS" "$BACKUP"; then
+                                echo "  ❗ [vscode] Couldn't back up $VSCODE_USER_SETTINGS; skipping the merge so its comments aren't lost"
+                                return 0
+                            fi
                             echo "  ...[vscode] Settings had comments or trailing commas, which merging removes; saved the original to $BACKUP"
                         fi
                         write_atomic "$MERGED" "$VSCODE_USER_SETTINGS" \
