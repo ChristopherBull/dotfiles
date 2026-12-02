@@ -948,9 +948,10 @@ section_git_hooks() {
         return
     fi
 
-    # Repo-local config, so other repos keep their own hooks.
+    # Check the effective setting, so hooks set globally (e.g. by a hooks
+    # manager) are kept; write it repo-local, so other repos keep theirs.
     local CURRENT
-    CURRENT="$(git -C "$DOTFILES_DIR" config --local --get core.hooksPath || true)"
+    CURRENT="$(git -C "$DOTFILES_DIR" config --get core.hooksPath || true)"
     if [[ "$CURRENT" == ".githooks" ]]; then
         echo "  ✅ [hooks] Already enabled"
     elif [[ -n "$CURRENT" ]]; then
