@@ -316,6 +316,31 @@ propagate. Per-repo `.gitattributes` still wins.
 > locally that a repo's CI still flags (a local-dev vs reproducibility gap), so
 > spelling conveniences belong in each repo's own `.cspell` config.
 
+## Dev Container (agent sandbox)
+
+[`.devcontainer/`](/.devcontainer) is a lightweight sandbox for running AI
+agents on this repo: the `mcr.microsoft.com/devcontainers/base:ubuntu` image,
+the tools CI uses (shellcheck, `jq`, PyYAML, PowerShell with PSScriptAnalyzer)
+plus gitleaks for the hooks, and Claude Code from its native installer (no
+Node).
+
+- **Login:** run `claude setup-token` once on the host and keep the token in
+  `CLAUDE_CODE_OAUTH_TOKEN` (e.g. `set -Ux CLAUDE_CODE_OAUTH_TOKEN …` in fish),
+  then start VS Code from that environment. The container reads it from the
+  host, so no credentials are stored in it. Without it, run `/login` inside.
+- **Claude Code's config** lives in a per-project volume
+  (`claude-code-config-<id>`), so it survives rebuilds but isn't shared with
+  other projects: one project's settings, hooks, plugins and transcripts
+  can't reach another's.
+- **Permissions:** when VS Code installs these dotfiles in the container (the
+  `dotfiles.*` user settings), it brings auto mode and the sandboxing
+  preference in `CLAUDE.md`.
+
+> [!WARNING]
+> The container isolates the filesystem, not the network: there is no
+> outbound firewall. VS Code also forwards your Git credentials and SSH agent
+> into it by default, so an agent there can push as you.
+
 ## Git hooks
 
 The installers set `core.hooksPath=.githooks` in this clone only (other repos
