@@ -20,12 +20,16 @@
 
         powershell -ExecutionPolicy Bypass -File .\install.ps1
 
+    Add -WhatIf to see what would change without changing anything, like
+    install.sh --dry-run.
+
     Kept to ASCII on purpose: Windows PowerShell 5.1 reads BOM-less scripts as
     ANSI, which would mangle anything else. Status icons are built from code
     points at runtime instead.
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '',
     Justification = 'Interactive installer: progress goes to the console, like echo in install.sh')]
+[CmdletBinding(SupportsShouldProcess)]
 param()
 
 $ErrorActionPreference = 'Stop'
@@ -68,6 +72,7 @@ $IconWarn = [char]::ConvertFromUtf32(0x2757)
 $IconSkip = [char]::ConvertFromUtf32(0x23E9)
 $IconHint = [char]::ConvertFromUtf32(0x1F449)
 $IconTodo = [char]::ConvertFromUtf32(0x26A0) + [char]::ConvertFromUtf32(0xFE0F)
+$IconWould = [char]::ConvertFromUtf32(0x1F50D)
 
 function Write-Section([string]$Title) { Write-Host ''; Write-Host $Title }
 function Write-Info([string]$Label, [string]$Message) { Write-Host "  ...[$Label] $Message" }
@@ -77,6 +82,37 @@ function Write-Warn([string]$Label, [string]$Message) { Write-Host "  $IconWarn 
 function Write-Hint([string]$Label, [string]$Message) { Write-Host "  $IconHint [$Label] $Message" }
 # A known gap: something install.sh does that this script can't (yet).
 function Write-Todo([string]$Label, [string]$Message) { Write-Host "  $IconTodo [$Label] TODO: $Message" -ForegroundColor Yellow }
+
+# Every change goes through this. True when it should go ahead; with -WhatIf
+# it prints what would change instead, in install.sh --dry-run's style, and
+# returns $false. -WhatIf also reaches built-in cmdlets, which is why the
+# temp-file cleanups on read-only paths pass -WhatIf:$false.
+function Test-ShouldChange {
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([bool])]
+    param([string]$Label, [string]$Action)
+    if ($WhatIfPreference) {
+        Write-Host "  $IconWould [$Label] Would $Action"
+        return $false
+    }
+    return $PSCmdlet.ShouldProcess($Label, $Action)
+}
+
+# Prints the change from $Path to $Content as a diff, for -WhatIf. Uses git,
+# which Claude Code on Windows needs anyway.
+function Write-ChangeDiff([string]$Path, [string]$Content) {
+    if (-not (Test-Command git)) {
+        Write-Info 'diff' 'Install Git to see the changes'
+        return
+    }
+    $tmp = [IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllText($tmp, $Content, (New-Object Text.UTF8Encoding($false)))
+        & git --no-pager diff --no-index --no-color -- $Path $tmp | ForEach-Object { Write-Host "      $_" }
+    } finally {
+        Remove-Item -Force $tmp -WhatIf:$false -ErrorAction SilentlyContinue
+    }
+}
 
 function Invoke-Section([string]$Label, [scriptblock]$Body) {
     try { & $Body }
@@ -96,7 +132,8 @@ function Sync-SessionPath {
 }
 
 # Appends $Dir to the user PATH. Read and written through the registry
-# unexpanded, so entries such as %USERPROFILE%\bin survive.
+# unexpanded, so entries such as %USERPROFILE%\bin survive. Returns $true when
+# added, $false when already there, and $null when -WhatIf skipped it.
 function Add-UserPath([string]$Dir) {
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
     try {
@@ -104,6 +141,7 @@ function Add-UserPath([string]$Dir) {
         $entries = @($current -split ';' | Where-Object { $_ })
         $expanded = @($entries | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') })
         if ($expanded -contains $Dir.TrimEnd('\')) { return $false }
+        if (-not (Test-ShouldChange 'bin' "add $Dir to the user PATH")) { return $null }
         $key.SetValue('Path', ((@($entries) + $Dir) -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
     } finally {
         $key.Close()
@@ -113,7 +151,8 @@ function Add-UserPath([string]$Dir) {
 }
 
 # Installs a winget package for the current user unless $Command already
-# exists. Returns whether $Command is available afterwards.
+# exists. Returns whether $Command is available afterwards; with -WhatIf,
+# whether it would be, so later steps still show their changes.
 function Install-WingetPackage([string]$Label, [string]$Id, [string]$Command) {
     if (Test-Command $Command) {
         Write-Ok $Label "Already installed: $((& $Command --version 2>&1 | Select-Object -First 1))"
@@ -123,6 +162,7 @@ function Install-WingetPackage([string]$Label, [string]$Id, [string]$Command) {
         Write-Warn $Label 'winget not found; install App Installer from the Microsoft Store'
         return $false
     }
+    if (-not (Test-ShouldChange $Label "install $Id with winget (user scope)")) { return [bool]$WhatIfPreference }
     Write-Info $Label "Installing $Id with winget (user scope, no admin)"
     # Out-Host keeps winget's output out of this function's return value.
     & winget install --id $Id --exact --scope user --silent `
@@ -150,6 +190,7 @@ function Copy-IfChanged([string]$Label, [string]$Source, [string]$Target) {
         Write-Ok $Label "Up to date: $Target"
         return
     }
+    if (-not (Test-ShouldChange $Label "copy $Source to $Target")) { return }
     New-Item -ItemType Directory -Force -Path (Split-Path $Target) | Out-Null
     Copy-Item -Path $Source -Destination $Target -Force
     Write-Ok $Label "Copied to $Target"
@@ -170,7 +211,7 @@ function Invoke-Jq([string]$Program, [string[]]$Arguments) {
         return ($output -join "`n") + "`n"
     } finally {
         [Console]::OutputEncoding = $previousEncoding
-        Remove-Item -Force $programFile -ErrorAction SilentlyContinue
+        Remove-Item -Force $programFile -WhatIf:$false -ErrorAction SilentlyContinue
     }
 }
 
@@ -182,8 +223,6 @@ function Write-FileAtomic([string]$Target, [string]$Content) {
     Move-Item -Path $tmp -Destination $Target -Force
 }
 
-# Copies $Source to $Target, or deep-merges it into an existing $Target with
-# jq, as install.sh does for VS Code and Claude Code settings.
 # Returns the JSONC text $Text as strict JSON for jq: drops // and /* */
 # comments and trailing commas, which VS Code's settings.json allows. Text
 # inside strings is left alone. Mirrors jsonc_to_json in install.sh.
@@ -223,12 +262,15 @@ function ConvertTo-StrictJson([string]$Text) {
     return $out.ToString()
 }
 
+# Copies $Source to $Target, or deep-merges it into an existing $Target with
+# jq, as install.sh does for VS Code and Claude Code settings.
 function Merge-JsonSetting([string]$Label, [string]$Source, [string]$Target) {
     if (-not (Test-Path $Source)) {
         Write-Warn $Label "Missing source: $Source; skipping"
         return
     }
     if (-not (Test-Path $Target)) {
+        if (-not (Test-ShouldChange $Label "copy the dotfiles settings to $Target")) { return }
         Write-Info $Label 'No existing settings found; copying dotfiles settings'
         New-Item -ItemType Directory -Force -Path (Split-Path $Target) | Out-Null
         Copy-Item -Path $Source -Destination $Target
@@ -249,12 +291,25 @@ function Merge-JsonSetting([string]$Label, [string]$Source, [string]$Target) {
         [IO.File]::WriteAllText($strictFile, $strict, (New-Object Text.UTF8Encoding($false)))
         $merged = Invoke-Jq $JqDeepMerge @('-s', $strictFile, $Source)
     } finally {
-        Remove-Item -Force $strictFile -ErrorAction SilentlyContinue
+        Remove-Item -Force $strictFile -WhatIf:$false -ErrorAction SilentlyContinue
     }
     if (-not $merged) {
         Write-Warn $Label "Couldn't parse $Target, even allowing comments and trailing commas; skipping"
         return
     }
+    if ($WhatIfPreference) {
+        if ($merged.TrimEnd() -ceq $original.TrimEnd()) {
+            Write-Ok $Label "Already up to date: $Target"
+            return
+        }
+        if ($strict -cne $original) {
+            Write-Host "  $IconWould [$Label] Would back up $Target to $Target.bak.<timestamp> (it has comments or trailing commas, which merging removes)"
+        }
+        Write-Host "  $IconWould [$Label] Would update ${Target}:"
+        Write-ChangeDiff $Target $merged
+        return
+    }
+    if (-not (Test-ShouldChange $Label "update $Target")) { return }
     # The merged file is strict JSON, so keep the original when that loses its
     # comments or trailing commas.
     if ($strict -cne $original) {
@@ -268,6 +323,11 @@ function Merge-JsonSetting([string]$Label, [string]$Source, [string]$Target) {
 
 Write-Host ''
 Write-Host 'Starting dotfiles installation (Windows)'
+if ($WhatIfPreference) {
+    Write-Host "$IconWould -WhatIf: showing what would change; nothing is written. Checks see the"
+    Write-Host '   machine as it is now, so a tool an earlier step would install may still'
+    Write-Host '   show as missing later on.'
+}
 
 # Everything installs per user, so admin is never needed. Elevated, it
 # would install into the admin account's profile, which on a managed machine
@@ -301,9 +361,12 @@ if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
 
 Write-Section 'User bin'
 Invoke-Section 'bin' {
-    New-Item -ItemType Directory -Force -Path $UserBin | Out-Null
-    if (Add-UserPath $UserBin) { Write-Ok 'bin' "Added $UserBin to the user PATH" }
-    else { Write-Ok 'bin' "$UserBin already on the user PATH" }
+    if (-not (Test-Path $UserBin) -and (Test-ShouldChange 'bin' "create $UserBin")) {
+        New-Item -ItemType Directory -Force -Path $UserBin | Out-Null
+    }
+    $added = Add-UserPath $UserBin
+    if ($added) { Write-Ok 'bin' "Added $UserBin to the user PATH" }
+    elseif ($added -eq $false) { Write-Ok 'bin' "$UserBin already on the user PATH" }
     # install.sh also links .local/bin's scripts; both are Linux-only (a
     # Dev Container gh credential wrapper and a desktop display toggle).
     Write-Skip 'bin' 'Scripts in .local/bin are Linux-only; not installed'
@@ -321,6 +384,7 @@ Invoke-Section 'gh' {
     }
     # Not winget: gh's package is an MSI that can ask for admin. The portable
     # zip from its latest release never does.
+    if (-not (Test-ShouldChange 'gh' "download the latest portable gh release to $UserBin")) { return }
     Write-Info 'gh' 'Installing the portable release from GitHub (no admin)'
     $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
     $release = Invoke-RestMethod -UseBasicParsing -Uri 'https://api.github.com/repos/cli/cli/releases/latest'
@@ -366,7 +430,7 @@ Invoke-Section 'starship' {
         Write-Warn 'starship' "Missing source config: $config; skipping"
     } elseif ([Environment]::GetEnvironmentVariable('STARSHIP_CONFIG', 'User') -eq $config) {
         Write-Ok 'starship' "STARSHIP_CONFIG already points at $config"
-    } else {
+    } elseif (Test-ShouldChange 'starship' "set the user variable STARSHIP_CONFIG to $config") {
         [Environment]::SetEnvironmentVariable('STARSHIP_CONFIG', $config, 'User')
         $env:STARSHIP_CONFIG = $config
         Write-Ok 'starship' "STARSHIP_CONFIG set to $config"
@@ -403,6 +467,7 @@ Invoke-Section 'font' {
         Write-Ok 'font' "$NerdFontFamily already installed"
         return
     }
+    if (-not (Test-ShouldChange 'font' "download $NerdFontFamily and install it for $env:USERNAME")) { return }
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('nerd-font-' + [guid]::NewGuid())
     New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -443,7 +508,7 @@ Write-Section 'Terminal-Icons'
 Invoke-Section 'icons' {
     if (Get-Module -ListAvailable -Name Terminal-Icons) {
         Write-Ok 'icons' 'Already installed'
-    } else {
+    } elseif (Test-ShouldChange 'icons' 'install the Terminal-Icons module from PSGallery (CurrentUser)') {
         Write-Info 'icons' 'Installing from PSGallery (CurrentUser)'
         # Windows PowerShell 5.1 needs the NuGet provider first. Installed
         # explicitly for the current user: the implicit bootstrap may target
@@ -467,7 +532,7 @@ Invoke-Section 'p10k' {
     # Downloaded rather than vendored: upstream has no licence.
     if (Test-Path $P10kScript) {
         Write-Ok 'p10k' "Already at $P10kScript"
-    } else {
+    } elseif (Test-ShouldChange 'p10k' "download p10k-starship.ps1 to $P10kScript") {
         New-Item -ItemType Directory -Force -Path (Split-Path $P10kScript) | Out-Null
         Invoke-WebRequest -UseBasicParsing -OutFile $P10kScript `
             -Uri 'https://raw.githubusercontent.com/odt1/starlevel10k/main/p10k-starship.ps1'
@@ -485,7 +550,11 @@ Invoke-Section 'profile' {
     # refuses to dot-source.
     $transient = Join-Path $DotfilesDir '.config\starship\transient.ps1'
     foreach ($script in @($transient, $P10kScript)) {
-        if (Test-Path $script) { Unblock-File -Path $script }
+        if ((Test-Path $script) -and
+            (Get-Item -LiteralPath $script -Stream Zone.Identifier -ErrorAction SilentlyContinue) -and
+            (Test-ShouldChange 'profile' "unblock $script (it carries a downloaded-file mark)")) {
+            Unblock-File -Path $script
+        }
     }
 
     # Doubled quotes keep a path such as C:\Users\O'Brien valid inside '...'.
@@ -531,6 +600,9 @@ Invoke-Section 'profile' {
             Write-Ok 'profile' "Already up to date: $path"
             continue
         }
+        $action = "update $path with the managed Starship block"
+        if ($removed) { $action += ", removing $removed hand-added init line(s)" }
+        if (-not (Test-ShouldChange 'profile' $action)) { continue }
         New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
         # UTF-8 with a BOM, so 5.1 reads any non-ASCII already in the profile.
         [IO.File]::WriteAllText($path, $new, (New-Object Text.UTF8Encoding($true)))
@@ -551,6 +623,7 @@ Invoke-Section 'clink' {
         Write-Skip 'clink' 'Not installed; skipping cmd setup'
         return
     }
+    if (-not (Test-ShouldChange 'clink' 'register .config\clink with Clink and turn on its transient prompt')) { return }
     & clink installscripts (Join-Path $DotfilesDir '.config\clink') | Out-Null
     & clink set prompt.transient always | Out-Null
     Write-Ok 'clink' 'Registered .config\clink and turned on the transient prompt'
@@ -583,6 +656,9 @@ Invoke-Section 'opencode' {
         Write-Ok 'opencode' 'Config already exists; skipping (delete to re-hydrate)'
         return
     }
+    $action = "copy the dotfiles config to $target"
+    if ($env:OLLAMA_BASE_URL) { $action = "write $target from the dotfiles config, with baseURL $env:OLLAMA_BASE_URL" }
+    if (-not (Test-ShouldChange 'opencode' $action)) { return }
     New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
 
     if (-not $env:OLLAMA_BASE_URL) {
@@ -679,7 +755,7 @@ Invoke-Section 'hooks' {
     $current = & git -C $DotfilesDir config --get core.hooksPath
     if ($current -eq '.githooks') { Write-Ok 'hooks' 'Already enabled' }
     elseif ($current) { Write-Warn 'hooks' "core.hooksPath is already $current; leaving it alone" }
-    else {
+    elseif (Test-ShouldChange 'hooks' "set core.hooksPath=.githooks in $DotfilesDir, enabling the pre-commit and commit-msg hooks") {
         & git -C $DotfilesDir config --local core.hooksPath .githooks
         Write-Ok 'hooks' 'Enabled pre-commit (lint, secret scan) and commit-msg (Conventional Commits)'
     }
@@ -698,6 +774,7 @@ Invoke-Section 'claude' {
         Write-Ok 'claude' "Already installed: $((& claude --version | Select-Object -First 1))"
         return
     }
+    if (-not (Test-ShouldChange 'claude' 'install Claude Code to ~\.local\bin with the native installer (https://claude.ai/install.ps1)')) { return }
     Write-Info 'claude' 'Not found; running the native installer'
     # The official Windows installer, run in its own scope so its variables
     # can't clash with this script's. It installs to ~\.local\bin.
@@ -747,7 +824,6 @@ Invoke-Section 'skills' {
         Write-Warn 'skills' "Missing source dir: $sourceDir; skipping"
         return
     }
-    New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
 
     # One junction per skill rather than one for the whole folder, since
     # $targetDir may already hold skills from elsewhere. Junctions need no
@@ -764,10 +840,14 @@ Invoke-Section 'skills' {
                 Write-Ok 'skills' "Already linked $($skill.Name)"
                 continue
             }
+            if (-not (Test-ShouldChange 'skills' "re-point the $($skill.Name) junction at $($skill.FullName)")) { continue }
             # DirectoryInfo.Delete() on a junction removes only the link;
             # Remove-Item can recurse into the folder it points at.
             $existing.Delete()
+        } elseif (-not (Test-ShouldChange 'skills' "link $target -> $($skill.FullName) (junction)")) {
+            continue
         }
+        New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
         New-Item -ItemType Junction -Path $target -Target $skill.FullName | Out-Null
         Write-Ok 'skills' "Linked $($skill.Name)"
     }
@@ -791,4 +871,5 @@ Invoke-Section 'n/a' {
 }
 
 Write-Host ''
-Write-Host 'Done. Open a new terminal to pick up the changes.'
+if ($WhatIfPreference) { Write-Host "$IconWould Dry run complete; nothing was changed. Run without -WhatIf to apply." }
+else { Write-Host 'Done. Open a new terminal to pick up the changes.' }
