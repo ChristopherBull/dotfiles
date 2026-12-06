@@ -62,6 +62,15 @@ def deepmerge($a; $b):
 deepmerge(.[0]; .[1])
 '@
 
+# Keep in sync with KEEP_MODE in install.sh: the permission mode is the
+# environment's to choose, so the dotfiles' mode applies only where none is
+# set yet.
+$JqClaudeMerge = $JqDeepMerge.Replace('deepmerge(.[0]; .[1])', @'
+.[0].permissions.defaultMode as $mode
+| deepmerge(.[0]; .[1])
+| if $mode then .permissions.defaultMode = $mode else . end
+'@)
+
 # -----------------------------------------------------------------------------
 # Helpers
 # -----------------------------------------------------------------------------
@@ -264,7 +273,7 @@ function ConvertTo-StrictJson([string]$Text) {
 
 # Copies $Source to $Target, or deep-merges it into an existing $Target with
 # jq, as install.sh does for VS Code and Claude Code settings.
-function Merge-JsonSetting([string]$Label, [string]$Source, [string]$Target) {
+function Merge-JsonSetting([string]$Label, [string]$Source, [string]$Target, [string]$Program = $JqDeepMerge) {
     if (-not (Test-Path $Source)) {
         Write-Warn $Label "Missing source: $Source; skipping"
         return
@@ -289,7 +298,7 @@ function Merge-JsonSetting([string]$Label, [string]$Source, [string]$Target) {
     $strictFile = [IO.Path]::GetTempFileName()
     try {
         [IO.File]::WriteAllText($strictFile, $strict, (New-Object Text.UTF8Encoding($false)))
-        $merged = Invoke-Jq $JqDeepMerge @('-s', $strictFile, $Source)
+        $merged = Invoke-Jq $Program @('-s', $strictFile, $Source)
     } finally {
         Remove-Item -Force $strictFile -WhatIf:$false -ErrorAction SilentlyContinue
     }
@@ -812,7 +821,7 @@ Invoke-Section 'claude' {
     }
 
     # Global settings.json (allowlist; merged to preserve existing).
-    Merge-JsonSetting -Label 'claude' -Source (Join-Path $source 'settings.json') -Target (Join-Path $claudeDir 'settings.json')
+    Merge-JsonSetting -Label 'claude' -Source (Join-Path $source 'settings.json') -Target (Join-Path $claudeDir 'settings.json') -Program $JqClaudeMerge
 }
 
 # -----------------------------------------------------------------------------

@@ -284,7 +284,9 @@ propagate. Per-repo `.gitattributes` still wins.
   statusline hook, and the plugins enabled by default from the official
   marketplace. It is **merged** into any existing
   `~/.claude/settings.json` (array union) via `jq`, so local entries are
-  preserved. Merging never removes a plugin, so set one to `false` to disable it
+  preserved. An existing `permissions.defaultMode` is kept, so an environment
+  that chose its own (such as a Docker Sandbox's `bypassPermissions`) keeps it.
+  Merging never removes a plugin, so set one to `false` to disable it
   on machines that already have it.
 - **`statusline-command.sh`** renders the model, a context-window usage bar, and
   usage bars for the 5-hour and weekly rate limits with their reset times in UK

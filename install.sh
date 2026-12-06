@@ -1302,8 +1302,15 @@ section_claude_settings() {
         echo "  ...[claude] Skipping (install jq and re-run to apply)"
     else
         echo "  ...[claude] Existing settings found; merging allowlist"
-        local MERGED
-        MERGED=$(jq -s "$JQ_DEEPMERGE deepmerge(.[0]; .[1])" \
+        # The permission mode is the environment's to choose (Docker
+        # Sandboxes start Claude Code in bypassPermissions, say), so the
+        # dotfiles' mode applies only where none is set yet.
+        local MERGED KEEP_MODE
+        # shellcheck disable=SC2016
+        KEEP_MODE='.[0].permissions.defaultMode as $mode
+            | deepmerge(.[0]; .[1])
+            | if $mode then .permissions.defaultMode = $mode else . end'
+        MERGED=$(jq -s "$JQ_DEEPMERGE $KEEP_MODE" \
             "$TARGET_CLAUDE_SETTINGS" "$SOURCE_CLAUDE_SETTINGS") || {
             echo "  ❗ [claude] jq merge failed; skipping"
             MERGED=""
