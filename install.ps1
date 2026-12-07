@@ -899,6 +899,11 @@ Invoke-Section 'n/a' {
     # /workspaces, which only exists in a Dev Container; on Windows there is
     # no project to inspect at install time.
     Write-Todo 'lsp' 'Language LSP plugins are not set up; install.sh derives them from a Dev Container project'
+
+    # TODO: port section_sbx. Copying ~\.sbxenv.yaml works as on Linux, but
+    # the kit folder it names needs a junction at ~\.config\sbx\kits\dotfiles,
+    # and neither has been tried with sbx on Windows.
+    Write-Todo 'sbx' 'Docker Sandboxes defaults (~\.sbxenv.yaml and the dotfiles kit) are not set up'
 }
 
 Write-Host ''

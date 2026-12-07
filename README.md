@@ -197,6 +197,7 @@ linked with directory **junctions**, which need neither.
 | Git attributes, identity | Copied to `~\.config\git\attributes`; warns if `user.name`/`user.email` is unset. |
 | Claude Code | Native installer; `CLAUDE.md`, statusline, usage gate and `settings.json` (merged); skills as junctions. |
 | Claude Code token | The profile block reads it from Credential Manager; see [Claude Code token](#claude-code-token). |
+| Docker Sandboxes (sbx) defaults | Not yet; see [Known gaps](#known-gaps). |
 | zsh, Ghostty, fastfetch, Dev Container Claude fix | Not applicable on Windows. |
 
 It also downloads starlevel10k's `p10k-starship.ps1` to `$HOME\p10k-starship`.
@@ -232,6 +233,8 @@ the script:
   `~\.config\opencode\opencode.json`, as on Linux; unconfirmed.
 - **Language LSP plugins** aren't set up: `install.sh` derives them from the
   Dev Container's project, and there is no project to inspect at install time.
+- **Docker Sandboxes (sbx) defaults** aren't set up: `~\.sbxenv.yaml` and
+  the dotfiles kit's folder are untried with sbx on Windows.
 - **Group Policy execution policies** of `AllSigned` or `Restricted` stop the
   profile loading this repo's unsigned scripts.
 - **Constrained Language Mode** (forced by some Device Guard or AppLocker
@@ -265,6 +268,8 @@ precedence where it overlaps.
 | [`.config/claude/statusline-command.sh`](/.config/claude/statusline-command.sh) | `~/.claude/statusline-command.sh` | Claude Code statusline, wired up by `settings.json`. |
 | [`.config/claude/usage-gate.sh`](/.config/claude/usage-gate.sh) | `~/.claude/usage-gate.sh` | Exits non-zero when the 5-hour window is past a limit (default 80%), so long tasks don't start a new piece of work without enough left. |
 | [`.config/claude/skills/*`](/.config/claude/skills) | `~/.claude/skills/*` | Claude Code personal skills, auto-discovered from the user skills dir. |
+| [`.config/sbx/sbxenv.yaml`](/.config/sbx/sbxenv.yaml) | `~/.sbxenv.yaml` | Docker Sandboxes defaults, merged into every project's `sbxenv.yaml` by `sbx env`. Only where `sbx` is installed. |
+| [`.config/sbx/kits/dotfiles/`](/.config/sbx/kits/dotfiles) | `~/.config/sbx/kits/dotfiles` | The kit `~/.sbxenv.yaml` adds: installs these dotfiles in each new sandbox. |
 
 ### Git attributes
 
@@ -376,6 +381,26 @@ Open a new host terminal, then check it without printing the token:
   the keyring and the token isn't set.
 - To replace the token, run the store command again (`-U` updates the macOS
   item). Never `export` it on the command line: that saves it in history.
+
+### Docker Sandboxes (sbx)
+
+On a host with [`sbx`](https://docs.docker.com/ai/sandboxes/), `install.sh`
+links `~/.sbxenv.yaml`. A plain `sbx env run` in any project with an
+`sbxenv.yaml` then merges the two, so every sandbox gets:
+
+- **These dotfiles**, from [the kit](/.config/sbx/kits/dotfiles): it clones
+  this repo in the sandbox when it's created, runs `install.sh` (output in
+  `~/.local/state/sbx-dotfiles.log`), makes zsh the login shell, and lets the
+  hosts the install needs through the network only while it runs.
+- **No shared skills store** (`skills: off`), which would otherwise sit
+  read-only over the skills `install.sh` links.
+- **A `<name>.sbx` SSH host**, for VS Code Remote-SSH and tmux, from
+  `sbx setup ssh` after each create.
+
+The kit clones `https://github.com/ChristopherBull/dotfiles`, so a sandbox
+gets what's pushed, not local edits. Naming env files on the command line
+skips `~/.sbxenv.yaml`; list it first to keep it. The project's file wins
+where they differ.
 
 ## Dev Container (agent sandbox)
 

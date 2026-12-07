@@ -1045,6 +1045,39 @@ section_fastfetch() {
 section_fastfetch || echo "  ❗ [fastfetch] Section encountered an error; continuing with the rest of the install"
 
 # -----------------------------------------------------------------------------
+# Docker Sandboxes (sbx) defaults
+# -----------------------------------------------------------------------------
+
+section_sbx() {
+    echo ""
+    echo "📦 Docker Sandboxes (sbx) defaults"
+
+    # Only where sbx runs: the host. Inside a sandbox there's no sbx to read it.
+    if ! command -v sbx >/dev/null 2>&1; then
+        echo "  ⏩ [sbx] sbx isn't installed; skipping"
+        return
+    fi
+
+    local SOURCE_SBX_DIR
+    SOURCE_SBX_DIR="$DOTFILES_DIR/.config/sbx"
+
+    link_config "sbx" "$SOURCE_SBX_DIR/sbxenv.yaml" "$HOME/.sbxenv.yaml"
+
+    # sbx resolves the env file's ${{ env.fileDir }} to the link's folder ($HOME),
+    # not this repo, so the kit it names has to be reachable from there too.
+    if [[ ! -d "$SOURCE_SBX_DIR/kits/dotfiles" ]]; then
+        echo "  ❗ [sbx] Missing source dir: $SOURCE_SBX_DIR/kits/dotfiles; skipping"
+    elif [[ "$(readlink -f "$HOME/.config/sbx/kits/dotfiles")" == "$(readlink -f "$SOURCE_SBX_DIR/kits/dotfiles")" ]]; then
+        echo "  ✅ [sbx] Kit already linked at $HOME/.config/sbx/kits/dotfiles"
+    else
+        symlink "sbx" "$SOURCE_SBX_DIR/kits/dotfiles" "$HOME/.config/sbx/kits/dotfiles" \
+            "  ✅ [sbx] Linked the dotfiles kit to $HOME/.config/sbx/kits/dotfiles" -sfn
+    fi
+}
+
+section_sbx || echo "  ❗ [sbx] Section encountered an error; continuing with the rest of the install"
+
+# -----------------------------------------------------------------------------
 # Global Git attributes
 # -----------------------------------------------------------------------------
 

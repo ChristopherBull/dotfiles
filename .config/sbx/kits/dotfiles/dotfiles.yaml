@@ -1,0 +1,84 @@
+# syntax=docker/sandbox-kit:3
+# These dotfiles in a Docker Sandbox: cloned and installed once, when the
+# sandbox is created, as Dev Containers does in a container. Added to every
+# sandbox by ../../sbxenv.yaml, which install.sh links to ~/.sbxenv.yaml.
+schemaVersion: "3"
+kind: mixin
+displayName: Dotfiles
+description: >-
+  Clones the dotfiles repo in the sandbox, runs install.sh as the agent user,
+  and has SSH sessions start the login shell install.sh sets.
+version: "1.0.0"
+
+args:
+  repository:
+    default: https://github.com/ChristopherBull/dotfiles
+    pattern: '^https://[A-Za-z0-9./_-]+$'
+    description: Dotfiles repo to clone
+
+provides: ["dotfiles"]
+
+# The overlay carries only the login-shell hand-over: sbx's SSH server
+# starts /bin/sh -l whatever the account's login shell is.
+dockerfile: dotfiles.dockerfile
+
+capabilities:
+  # What install.sh fetches while the sandbox is created: the clone, apt for
+  # zsh and eza, the gh apt repo, the Starship installer and release
+  # downloads. Nothing at runtime. A section refused anything else logs it
+  # and the rest of the install carries on; `sbx policy log` shows what.
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      install:
+        allow:
+          - github.com:443
+          - objects.githubusercontent.com:443
+          - release-assets.githubusercontent.com:443
+          - deb.debian.org:443
+          - cli.github.com:443
+          - starship.rs:443
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        # The same apt preparation as any kit that installs packages, in
+        # case this one runs first.
+        - description: Wait for sbx's apt run and fetch Debian packages over https
+          user: "0"
+          command: |
+            set -eu
+            for _ in $(seq 300); do
+              pgrep -x 'apt-get|apt|dpkg' >/dev/null || break
+              sleep 1
+            done
+            for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do
+              [ -f "$f" ] && sed -i 's|http://deb\.debian\.org/|https://deb.debian.org/|g' "$f"
+            done
+            true
+
+        # install.sh is non-interactive and uses sudo only when it needs no
+        # password. Its output goes to a log; a failure warns and doesn't
+        # stop the sandbox being created.
+        - description: Clone the dotfiles and run install.sh
+          user: agent
+          command: |
+            set -eu
+            export HOME=/home/agent USER=agent
+            log="$HOME/.local/state/sbx-dotfiles.log"
+            mkdir -p "$(dirname "$log")"
+            [ -d "$HOME/dotfiles/.git" ] \
+              || git clone -q '${{ kit.args.repository }}' "$HOME/dotfiles"
+            if ! "$HOME/dotfiles/install.sh" </dev/null >"$log" 2>&1; then
+              echo "warning: dotfiles install.sh failed; the end of $log:" >&2
+              tail -n 20 "$log" >&2
+            fi
+
+        # install.sh skips chsh when it takes the sandbox for a container,
+        # and leaves the shell to the container's config: this is it.
+        - description: Make zsh the agent's login shell, if install.sh installed it
+          user: "0"
+          command: |
+            set -eu
+            zsh="$(command -v zsh)" || exit 0
+            grep -qx "$zsh" /etc/shells || echo "$zsh" >>/etc/shells
+            usermod -s "$zsh" agent

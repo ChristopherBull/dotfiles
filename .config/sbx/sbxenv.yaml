@@ -1,0 +1,29 @@
+# Personal defaults for every Docker Sandbox (`sbx env`). install.sh links
+# this file to ~/.sbxenv.yaml, and the kit folder to ~/.config/sbx/kits/:
+# sbx resolves env.fileDir to the link's folder, not this repo's.
+#
+# `sbx env run` with no files named merges this file with the project's
+# sbxenv.yaml, which wins where they differ. Naming files on the command line
+# skips it: list it first to keep it, e.g.
+#
+#   sbx env run ~/.sbxenv.yaml sbxenv.yaml sbxenv.local.yaml
+#
+# Keep it project-agnostic: anything one repo needs belongs in that repo.
+schemaVersion: "1"
+
+kits:
+  # Clones these dotfiles in the sandbox and runs install.sh, as Dev
+  # Containers does with the dotfiles.* settings.
+  - ${{ env.fileDir }}/.config/sbx/kits/dotfiles
+
+sandboxOptions:
+  # sbx's shared skills store sits read-only over ~/.claude/skills, where
+  # install.sh links skills of its own.
+  skills: off
+
+lifecycle:
+  postCreate:
+    # Gives every sandbox a <name>.sbx SSH host, for VS Code Remote-SSH and
+    # tmux. Rewrites only sbx's own block in ~/.ssh/config.
+    - name: ssh host
+      command: sbx setup ssh
