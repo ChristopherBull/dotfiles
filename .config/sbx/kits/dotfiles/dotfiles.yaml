@@ -7,8 +7,9 @@ kind: mixin
 displayName: Dotfiles
 description: >-
   Clones the dotfiles repo in the sandbox, runs install.sh as the agent user,
-  and has SSH sessions start the login shell install.sh sets.
-version: "1.0.0"
+  keeps Claude Code's transcripts in a host folder when one is mounted, and
+  has SSH sessions start the login shell install.sh sets.
+version: "1.1.0"
 
 args:
   repository:
@@ -72,6 +73,27 @@ capabilities:
               echo "warning: dotfiles install.sh failed; the end of $log:" >&2
               tail -n 20 "$log" >&2
             fi
+
+        # ~/.sbxenv.yaml mounts a host folder for this project's Claude Code
+        # transcripts and names it in SBX_CLAUDE_PROJECTS. Without either,
+        # transcripts stay in the sandbox, as before.
+        - description: Keep Claude Code's transcripts in the host folder ~/.sbxenv.yaml mounts
+          user: agent
+          command: |
+            set -eu
+            store="${SBX_CLAUDE_PROJECTS:-}"
+            if [ -z "$store" ] || [ ! -d "$store" ]; then
+              echo "warning: SBX_CLAUDE_PROJECTS isn't a mounted folder; Claude Code transcripts stay in the sandbox" >&2
+              exit 0
+            fi
+            link=/home/agent/.claude/projects
+            [ "$(readlink "$link" 2>/dev/null)" = "$store" ] && exit 0
+            mkdir -p /home/agent/.claude
+            if [ -d "$link" ] && [ ! -L "$link" ]; then
+              cp -a "$link"/. "$store"/
+              rm -rf "$link"
+            fi
+            ln -sfn "$store" "$link"
 
         # install.sh skips chsh when it takes the sandbox for a container,
         # and leaves the shell to the container's config: this is it.

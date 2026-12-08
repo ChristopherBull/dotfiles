@@ -392,6 +392,11 @@ links `~/.sbxenv.yaml`. A plain `sbx env run` in any project with an
   this repo in the sandbox when it's created, runs `install.sh` (output in
   `~/.local/state/sbx-dotfiles.log`), makes zsh the login shell, and lets the
   hosts the install needs through the network only while it runs.
+- **Claude Code transcripts that outlive the sandbox**: each project's
+  `~/.claude/projects` (sessions and memory) is linked to a host folder,
+  `~/.local/share/sbx-claude/<project path>`, so `claude --resume` still finds
+  them after `sbx env rm`. A sandbox mounts only its own project's folder, and
+  with it those of projects nested inside it.
 - **No shared skills store** (`skills: off`), which would otherwise sit
   read-only over the skills `install.sh` links.
 - **A `<name>.sbx` SSH host**, for VS Code Remote-SSH and tmux, from

@@ -16,6 +16,15 @@ kits:
   # Containers does with the dotfiles.* settings.
   - ${{ env.fileDir }}/.config/sbx/kits/dotfiles
 
+# Claude Code's transcripts and memory, kept on the host so they outlive
+# `sbx env rm`. One folder per project, so a sandbox sees only its own (and
+# those of projects nested inside it). The kit links ~/.claude/projects to it.
+additionalWorkspaces:
+  - path: ${{ env.fileDir }}/.local/share/sbx-claude${{ env.projectDir }}
+
+env:
+  SBX_CLAUDE_PROJECTS: ${{ env.fileDir }}/.local/share/sbx-claude${{ env.projectDir }}
+
 sandboxOptions:
   # sbx's shared skills store sits read-only over ~/.claude/skills, where
   # install.sh links skills of its own.

@@ -1073,6 +1073,19 @@ section_sbx() {
         symlink "sbx" "$SOURCE_SBX_DIR/kits/dotfiles" "$HOME/.config/sbx/kits/dotfiles" \
             "  ✅ [sbx] Linked the dotfiles kit to $HOME/.config/sbx/kits/dotfiles" -sfn
     fi
+
+    # Parent of the per-project folders ~/.sbxenv.yaml mounts for Claude Code
+    # transcripts. Owner-only: transcripts can hold anything a session saw.
+    local SESSIONS_DIR="$HOME/.local/share/sbx-claude"
+    if [[ -d "$SESSIONS_DIR" ]]; then
+        echo "  ✅ [sbx] Transcripts folder already exists at $SESSIONS_DIR"
+    elif dry_run; then
+        would "sbx" "create $SESSIONS_DIR (mode 700) for Claude Code transcripts"
+    elif mkdir -p "$(dirname "$SESSIONS_DIR")" && mkdir -m 700 "$SESSIONS_DIR"; then
+        echo "  ✅ [sbx] Created $SESSIONS_DIR for Claude Code transcripts"
+    else
+        echo "  ❗ [sbx] Failed to create $SESSIONS_DIR"
+    fi
 }
 
 section_sbx || echo "  ❗ [sbx] Section encountered an error; continuing with the rest of the install"
