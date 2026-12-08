@@ -9,7 +9,7 @@ description: >-
   Clones the dotfiles repo in the sandbox, runs install.sh as the agent user,
   keeps Claude Code's transcripts in a host folder when one is mounted, and
   has SSH sessions start the login shell install.sh sets.
-version: "1.1.0"
+version: "1.1.1"
 
 args:
   repository:
@@ -76,24 +76,33 @@ capabilities:
 
         # ~/.sbxenv.yaml mounts a host folder for this project's Claude Code
         # transcripts and names it in SBX_CLAUDE_PROJECTS. Without either,
-        # transcripts stay in the sandbox, as before.
+        # transcripts stay in the sandbox, as before. As root: steps run as
+        # agent go through sudo, whose env_reset drops sbxenv.yaml's env, so
+        # the variable is read from PID 1 when it's missing.
         - description: Keep Claude Code's transcripts in the host folder ~/.sbxenv.yaml mounts
-          user: agent
+          user: "0"
           command: |
             set -eu
             store="${SBX_CLAUDE_PROJECTS:-}"
-            if [ -z "$store" ] || [ ! -d "$store" ]; then
-              echo "warning: SBX_CLAUDE_PROJECTS isn't a mounted folder; Claude Code transcripts stay in the sandbox" >&2
+            [ -n "$store" ] \
+              || store="$(tr '\0' '\n' </proc/1/environ | sed -n 's/^SBX_CLAUDE_PROJECTS=//p')"
+            if [ -z "$store" ]; then
+              echo "warning: SBX_CLAUDE_PROJECTS isn't set; Claude Code transcripts stay in the sandbox" >&2
+              exit 0
+            fi
+            if [ ! -d "$store" ]; then
+              echo "warning: $store isn't mounted; Claude Code transcripts stay in the sandbox" >&2
               exit 0
             fi
             link=/home/agent/.claude/projects
             [ "$(readlink "$link" 2>/dev/null)" = "$store" ] && exit 0
-            mkdir -p /home/agent/.claude
+            [ -d /home/agent/.claude ] || install -d -o agent -g agent /home/agent/.claude
             if [ -d "$link" ] && [ ! -L "$link" ]; then
               cp -a "$link"/. "$store"/
               rm -rf "$link"
             fi
             ln -sfn "$store" "$link"
+            chown -h agent:agent "$link"
 
         # install.sh skips chsh when it takes the sandbox for a container,
         # and leaves the shell to the container's config: this is it.
@@ -102,5 +111,5 @@ capabilities:
           command: |
             set -eu
             zsh="$(command -v zsh)" || exit 0
-            grep -qx "$zsh" /etc/shells || echo "$zsh" >>/etc/shells
+            grep -qxs "$zsh" /etc/shells || echo "$zsh" >>/etc/shells
             usermod -s "$zsh" agent
