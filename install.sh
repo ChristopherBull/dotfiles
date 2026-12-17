@@ -1133,6 +1133,12 @@ section_git_identity() {
         echo "  ⏩ [git] In a devcontainer; the host's identity is copied in after this runs, so it isn't checked here"
         return
     fi
+    # The same in a Docker Sandbox: ~/.sbxenv.yaml copies it in from the host
+    # once the sandbox is created. Older sbx releases set SANDBOX_VM_ID.
+    if [[ -n "${SANDBOX_ID:-}${SANDBOX_VM_ID:-}" ]]; then
+        echo "  ⏩ [git] In a Docker Sandbox; the host's identity is copied in after this runs, so it isn't checked here"
+        return
+    fi
 
     # Only warn: the identity is personal, so it isn't kept in the dotfiles.
     local key value missing=0

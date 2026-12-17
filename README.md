@@ -399,6 +399,8 @@ links `~/.sbxenv.yaml`. A plain `sbx env run` in any project with an
   with it those of projects nested inside it.
 - **No shared skills store** (`skills: off`), which would otherwise sit
   read-only over the skills `install.sh` links.
+- **Your Git identity**, copied from the host's `user.name` and `user.email`
+  after each create, so it never has to be kept in this repo.
 - **A `<name>.sbx` SSH host**, for VS Code Remote-SSH and tmux, from
   `sbx setup ssh` after each create.
 

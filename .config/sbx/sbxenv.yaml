@@ -32,6 +32,14 @@ sandboxOptions:
 
 lifecycle:
   postCreate:
+    # Copies the host's Git identity in, so it's never kept in this repo. Run
+    # from the project, so the host's includeIf rules apply. Never fails, so a
+    # missing identity only warns. sh -c: the host's login shell may be fish.
+    - name: git identity
+      command: >-
+        sh -c 'for k in user.name user.email; do
+        v=$(git config --get $k) && sbx exec "$SBX_SANDBOX_NAME" git config --global $k "$v"
+        || echo "warning: $k not copied to the sandbox" >&2; done'
     # Gives every sandbox a <name>.sbx SSH host, for VS Code Remote-SSH and
     # tmux. Rewrites only sbx's own block in ~/.ssh/config.
     - name: ssh host

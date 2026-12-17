@@ -9,7 +9,7 @@ description: >-
   Clones the dotfiles repo in the sandbox, runs install.sh as the agent user,
   keeps Claude Code's transcripts in a host folder when one is mounted, and
   has SSH sessions start the login shell install.sh sets.
-version: "1.1.1"
+version: "1.1.2"
 
 args:
   repository:
@@ -62,6 +62,8 @@ capabilities:
         # stop the sandbox being created.
         - description: Clone the dotfiles and run install.sh
           user: agent
+          # So install.sh can tell it's in a Docker Sandbox.
+          env: [SANDBOX_ID]
           command: |
             set -eu
             export HOME=/home/agent USER=agent
