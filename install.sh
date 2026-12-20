@@ -358,50 +358,6 @@ jsonc_to_json() {
 }
 
 # -----------------------------------------------------------------------------
-# User scripts (~/.local/bin)
-# -----------------------------------------------------------------------------
-
-section_local_bin() {
-    echo ""
-    echo "📜 User scripts"
-
-    local SOURCE_BIN_DIR TARGET_BIN_DIR
-    SOURCE_BIN_DIR="$DOTFILES_DIR/.local/bin"
-    TARGET_BIN_DIR="$HOME/.local/bin"
-
-    if [[ ! -d "$SOURCE_BIN_DIR" ]]; then
-        echo "  ❗ [bin] Missing source dir: $SOURCE_BIN_DIR; skipping"
-        return
-    fi
-
-    local script name target
-    for script in "$SOURCE_BIN_DIR"/*; do
-        [[ -f "$script" ]] || continue
-        name="$(basename "$script")"
-        target="$TARGET_BIN_DIR/$name"
-        if [[ ! -x "$script" ]]; then
-            if dry_run; then would "bin" "make $script executable"; else chmod +x "$script"; fi
-        fi
-        symlink "bin" "$script" "$target" "  ✅ [bin] Linked $target"
-    done
-
-    # Ubuntu's ~/.profile adds ~/.local/bin only if it existed at login, and zsh
-    # and fish never read ~/.profile at all.
-    # shellcheck disable=SC2016
-    configure_for_installed_shells "bin" \
-        'export PATH="$HOME/.local/bin:$PATH"' \
-        'export PATH="$HOME/.local/bin:$PATH"' \
-        'fish_add_path -g $HOME/.local/bin'
-
-    case ":$PATH:" in
-        *":$TARGET_BIN_DIR:"*) ;;
-        *) export PATH="$TARGET_BIN_DIR:$PATH" ;;
-    esac
-}
-
-section_local_bin || echo "  ❗ [bin] Section encountered an error; continuing with the rest of the install"
-
-# -----------------------------------------------------------------------------
 # Zsh setup
 # -----------------------------------------------------------------------------
 
@@ -503,6 +459,93 @@ section_zsh() {
 }
 
 section_zsh || echo "  ❗ [zsh] Section encountered an error; continuing with the rest of the install"
+
+# -----------------------------------------------------------------------------
+# User scripts (~/.local/bin)
+# -----------------------------------------------------------------------------
+
+# Puts $line in $file for $shell (if installed) above the Starship init line,
+# which looks for starship in ~/.local/bin and silently skips it otherwise. A
+# new line goes at the top of the file; one an earlier run appended below the
+# init line is moved to the top.
+path_line_first() {
+    local shell="$1" line="$2" file="$3" shown line_no init_no tmp
+    command -v "$shell" >/dev/null 2>&1 || return 0
+    shown="~${file#"$HOME"}"
+    line_no="$(grep -nxF -m1 -- "$line" "$file" 2>/dev/null | cut -d: -f1 || true)"
+    init_no="$(grep -n -m1 'starship init' "$file" 2>/dev/null | cut -d: -f1 || true)"
+
+    if [[ -n "$line_no" && ( -z "$init_no" || "$line_no" -lt "$init_no" ) ]]; then
+        echo "  ✅ [bin] Already configured for $shell ($shown)"
+        return 0
+    fi
+    if dry_run; then
+        if [[ -n "$line_no" ]]; then
+            would "bin" "move to the top of $shown, above the Starship init line: $line"
+        else
+            would "bin" "add to the top of $shown: $line"
+        fi
+        return 0
+    fi
+
+    mkdir -p "$(dirname "$file")"
+    touch "$file"
+    tmp="$(mktemp)"
+    # cat > keeps the file itself (and any link to it) rather than replacing it.
+    if { printf '%s\n' "$line"; grep -vxF -- "$line" "$file" || true; } > "$tmp" \
+        && cat "$tmp" > "$file"; then
+        if [[ -n "$line_no" ]]; then
+            echo "  ✅ [bin] Moved to the top of $shown, above the Starship init line ($shell)"
+        else
+            echo "  ✅ [bin] Configured for $shell ($shown)"
+        fi
+    else
+        echo "  ❗ [bin] Failed to update $shown"
+    fi
+    rm -f "$tmp"
+}
+
+section_local_bin() {
+    echo ""
+    echo "📜 User scripts"
+
+    local SOURCE_BIN_DIR TARGET_BIN_DIR
+    SOURCE_BIN_DIR="$DOTFILES_DIR/.local/bin"
+    TARGET_BIN_DIR="$HOME/.local/bin"
+
+    if [[ ! -d "$SOURCE_BIN_DIR" ]]; then
+        echo "  ❗ [bin] Missing source dir: $SOURCE_BIN_DIR; skipping"
+        return
+    fi
+
+    local script name target
+    for script in "$SOURCE_BIN_DIR"/*; do
+        [[ -f "$script" ]] || continue
+        name="$(basename "$script")"
+        target="$TARGET_BIN_DIR/$name"
+        if [[ ! -x "$script" ]]; then
+            if dry_run; then would "bin" "make $script executable"; else chmod +x "$script"; fi
+        fi
+        symlink "bin" "$script" "$target" "  ✅ [bin] Linked $target"
+    done
+
+    # Ubuntu's ~/.profile adds ~/.local/bin only if it existed at login, and zsh
+    # and fish never read ~/.profile at all. This section runs after the zsh
+    # one, so a zsh it has just installed is configured too.
+    # shellcheck disable=SC2016
+    path_line_first bash 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.bashrc"
+    # shellcheck disable=SC2016
+    path_line_first zsh 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.zshrc"
+    # shellcheck disable=SC2016
+    path_line_first fish 'fish_add_path -g $HOME/.local/bin' "$HOME/.config/fish/config.fish"
+
+    case ":$PATH:" in
+        *":$TARGET_BIN_DIR:"*) ;;
+        *) export PATH="$TARGET_BIN_DIR:$PATH" ;;
+    esac
+}
+
+section_local_bin || echo "  ❗ [bin] Section encountered an error; continuing with the rest of the install"
 
 # -----------------------------------------------------------------------------
 # GitHub CLI (gh)
