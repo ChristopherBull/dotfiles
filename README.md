@@ -15,7 +15,14 @@ Configure the environment, not provision it.
 
 ## Installation
 
-### For Dev Containers (Recommended)
+### For Docker Sandboxes (Recommended)
+
+Docker Sandboxes (`sbx`) are the preferred way to isolate agents. Install these
+dotfiles on the `sbx` host as below; `sbx env run` then applies them to every
+new sandbox. See [Docker Sandboxes](#docker-sandboxes-agent-sandbox).
+
+### For Dev Containers
+
 
 Dev Container support is built-in for automatic environment setup. To apply to all workspaces and Dev Containers, add the following to the User `settings.json`:
 
@@ -328,7 +335,8 @@ propagate. Per-repo `.gitattributes` still wins.
 ### Claude Code token
 
 Claude Code uses a long-lived token from `CLAUDE_CODE_OAUTH_TOKEN` instead of a
-browser login, which is how Dev Containers share the host's login.
+browser login, which is how Dev Containers share the host's login. Docker
+Sandboxes don't use it: see [Agent login](#docker-sandboxes-agent-sandbox).
 
 The token is set up on the **host** OS only (your Linux, macOS or Windows
 machine), never inside a container. It lives in the host's keyring, so it's
@@ -382,9 +390,9 @@ Open a new host terminal, then check it without printing the token:
 - To replace the token, run the store command again (`-U` updates the macOS
   item). Never `export` it on the command line: that saves it in history.
 
-### Docker Sandboxes (sbx)
+## Docker Sandboxes (agent sandbox)
 
-On a host with [`sbx`](https://docs.docker.com/ai/sandboxes/), `install.sh`
+The preferred way to isolate agents. On a host with [`sbx`](https://docs.docker.com/ai/sandboxes/), `install.sh`
 links `~/.sbxenv.yaml`. A plain `sbx env run` in any project with an
 `sbxenv.yaml` then merges the two, so every sandbox gets:
 
@@ -403,6 +411,13 @@ links `~/.sbxenv.yaml`. A plain `sbx env run` in any project with an
   after each create, so it never has to be kept in this repo.
 - **A `<name>.sbx` SSH host**, for VS Code Remote-SSH and tmux, from
   `sbx setup ssh` after each create.
+
+**Agent login** doesn't use `CLAUDE_CODE_OAUTH_TOKEN` or `setup-token`. Run
+`/login` in Claude Code inside any sandbox (or `sbx secret set -g anthropic`
+for an API key): `sbx` keeps the credential on the host and its proxy adds it
+to requests, so sandboxes hold only placeholder tokens. Check with
+`sbx secret ls`; a global secret reaches sandboxes created after it's set.
+Never pass the token in an `sbxenv.yaml`: it would put the real token inside.
 
 The kit clones `https://github.com/ChristopherBull/dotfiles`, so a sandbox
 gets what's pushed, not local edits. Naming env files on the command line
