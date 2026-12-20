@@ -415,8 +415,9 @@ links `~/.sbxenv.yaml`. A plain `sbx env run` in any project with an
 **Agent login** doesn't use `CLAUDE_CODE_OAUTH_TOKEN` or `setup-token`. Run
 `/login` in Claude Code inside any sandbox (or `sbx secret set -g anthropic`
 for an API key): `sbx` keeps the credential on the host and its proxy adds it
-to requests, so sandboxes hold only placeholder tokens. Check with
-`sbx secret ls`; a global secret reaches sandboxes created after it's set.
+to requests, so sandboxes hold only placeholder tokens. One `/login` is stored
+globally (`sbx secret ls` shows `(global) service anthropic (oauth
+configured)`), so it covers every sandbox created after it.
 Never pass the token in an `sbxenv.yaml`: it would put the real token inside.
 
 The kit clones `https://github.com/ChristopherBull/dotfiles`, so a sandbox
