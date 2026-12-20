@@ -8,6 +8,10 @@
 # Without Starship the widget would print "command not found" on every Enter.
 (( $+commands[starship] )) || return 0
 
+# zsh-only workaround: the widget's in-place redraw fails silently when $TERM
+# has no terminfo entry (e.g. xterm-ghostty over SSH into a Docker Sandbox).
+infocmp "$TERM" >/dev/null 2>&1 || export TERM=xterm-256color
+
 # zsh pads the right prompt one column from the edge by default, which leaves
 # a gap after a right_format frame such as the p10k theme's "─╯".
 ZLE_RPROMPT_INDENT=0
